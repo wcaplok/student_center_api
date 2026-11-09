@@ -1,4 +1,4 @@
-# Student Admin API
+# student_center_api
 
 Node.js 22.13+; no external runtime packages. Run independently:
 
