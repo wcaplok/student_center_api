@@ -5,6 +5,10 @@ import { can, publicUser, ROLES, studentAccess } from './policy.mjs';
 import { validateAvatar } from './avatar.mjs';
 import { centerRecords, handleCenter } from './center.mjs';
 import { handleAttendance } from './attendance.mjs';
+import { handleWorkflow } from './learning-workflow.mjs';
+import { handleHomework } from './homework.mjs';
+import { handleQuizzes, expireQuizAttempts } from './quizzes.mjs';
+import { handleFinance } from './finance.mjs';
 
 class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -22,12 +26,15 @@ const email = value => {
 };
 
 async function readBody(req, limit = 64 * 1024) {
-  let body = '';
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    body += chunk;
-    if (Buffer.byteLength(body) > limit) fail(413, 'Request body is too large');
+    size += chunk.length;
+    if (size > limit) fail(413, 'Request body is too large');
+    chunks.push(chunk);
   }
   try {
+    const body = Buffer.concat(chunks).toString('utf8');
     const data = JSON.parse(body || '{}');
     if (!data || typeof data !== 'object' || Array.isArray(data)) fail(400, 'Expected a JSON object');
     return data;
@@ -127,6 +134,22 @@ export function createApplication({ dataFile, legacyFile, production = false, ad
       }
 
       const user = authorize(req);
+      if (/^\/api\/v1\/(charges|payments)(?:\/|$)/.test(path)) {
+        const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
+        return send(handleFinance({ db, user: authorize(req), path, method, input, fail }));
+      }
+      if (/^\/api\/v1\/(assignments|submissions|submission-files)(?:\/|$)/.test(path)) {
+        const input = ['POST', 'PUT'].includes(method) ? await readBody(req, 12 * 1024 * 1024) : {};
+        return send(handleHomework({ db, user: authorize(req), path, method, input, fail }));
+      }
+      if (/^\/api\/v1\/(quizzes|attempts)(?:\/|$)/.test(path)) {
+        const input = ['POST', 'PUT'].includes(method) ? await readBody(req, 512 * 1024) : {};
+        return send(handleQuizzes({ db, user: authorize(req), path, method, input, fail }));
+      }
+      if (/^\/api\/v1\/(leave-requests|makeup-options|makeup-absences|makeup-bookings|notifications)(?:\/|$)/.test(path)) {
+        const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
+        return send(handleWorkflow({ db, user: authorize(req), path, method, input, query: url.searchParams, fail }));
+      }
       if (path === '/api/center-options' && method === 'GET') {
         if (!['admin', 'manager'].includes(user.role)) fail(403, 'Access denied');
         return send({
@@ -274,6 +297,9 @@ export function createApplication({ dataFile, legacyFile, production = false, ad
           const password = input.password === undefined || input.password === '' ? '' : text(input.password, 'Password', 128);
           if ((!target || password) && password.length < 8) fail(400, 'Password must contain at least 8 characters');
           const changes = { username, email: accountEmail, role, status: input.status, studentId };
+          const canGrade = role === 'assistant' ? input.canGrade ?? (target?.role === role ? target.canGrade : false) ?? false : false;
+          if (typeof canGrade !== 'boolean') fail(400, 'Invalid grading permission');
+          changes.canGrade = canGrade;
           for (const [key, allowedRole, rows] of [
             ['branchIds', 'manager', centerRecords(db.state, 'branches')],
             ['classIds', 'assistant', centerRecords(db.state, 'classes')],
@@ -292,12 +318,13 @@ export function createApplication({ dataFile, legacyFile, production = false, ad
           if (password) changes.passwordHash = hashPassword(password);
           if (target) {
             const accessChanged = password || target.role !== role || target.status !== input.status || target.studentId !== studentId ||
+              (target.canGrade ?? false) !== canGrade ||
               ['branchIds', 'classIds', 'studentIds'].some(key => JSON.stringify(target[key] ?? []) !== JSON.stringify(changes[key]));
             if (accessChanged) {
               db.state.accessAudit ??= [];
               db.state.accessAudit.push({ userId: target.id, changedBy: user.id, at: new Date().toISOString(),
-                before: { role: target.role, status: target.status, branchIds: target.branchIds ?? [], classIds: target.classIds ?? [], studentIds: target.studentIds ?? [] },
-                after: { role, status: input.status, branchIds: changes.branchIds, classIds: changes.classIds, studentIds: changes.studentIds } });
+                before: { role: target.role, status: target.status, canGrade: target.canGrade ?? false, branchIds: target.branchIds ?? [], classIds: target.classIds ?? [], studentIds: target.studentIds ?? [] },
+                after: { role, status: input.status, canGrade, branchIds: changes.branchIds, classIds: changes.classIds, studentIds: changes.studentIds } });
             }
             Object.assign(target, changes);
             if (accessChanged) revoke(target.id);
@@ -308,7 +335,7 @@ export function createApplication({ dataFile, legacyFile, production = false, ad
           db.state.users.push(account);
           db.state.accessAudit ??= [];
           db.state.accessAudit.push({ userId: account.id, changedBy: user.id, at: new Date().toISOString(), before: null,
-            after: { role, status: input.status, branchIds: changes.branchIds, classIds: changes.classIds, studentIds: changes.studentIds } });
+            after: { role, status: input.status, canGrade, branchIds: changes.branchIds, classIds: changes.classIds, studentIds: changes.studentIds } });
           db.save(); return send(publicUser(account));
         }
         fail(405, 'Method not allowed');
@@ -321,7 +348,11 @@ export function createApplication({ dataFile, legacyFile, production = false, ad
       res.end(JSON.stringify({ code: status, data: null, message: status === 500 ? 'Internal server error' : error.message }));
     }
   });
-  server.requestTimeout = 15000;
-  server.once('close', () => db.close());
+  server.requestTimeout = 120000;
+  const expiryTimer = setInterval(() => {
+    try { expireQuizAttempts(db); } catch (error) { console.error('Quiz expiry failed:', error.message); }
+  }, 10000);
+  expiryTimer.unref();
+  server.once('close', () => { clearInterval(expiryTimer); db.close(); });
   return server;
 }

@@ -1,5 +1,6 @@
 import { centerRecords } from './center.mjs';
 import { classAccess, linkedStudents } from './policy.mjs';
+import { attendanceRoster, reconcileBookings, notifyFamily } from './learning-workflow.mjs';
 
 const statuses = new Set(['unmarked', 'present', 'late', 'excused', 'absent']);
 
@@ -10,22 +11,20 @@ export function handleAttendance({ db, sessionId, finalize, method, user, input,
   const staff = ['admin', 'manager', 'teacher', 'assistant'].includes(user.role) && classAccess(user, group, state);
   const saved = centerRecords(state, 'attendance').find(row => row.sessionId === sessionId);
   const own = saved?.finalizedAt ? saved.entries.filter(row => linkedStudents(user).includes(row.studentId)) : [];
-  const roster = saved?.entries ?? centerRecords(state, 'enrollments')
-    .filter(row => row.active && row.classId === group?.id)
-    .map(row => {
-      const student = state.students.find(student => student.id === row.studentId);
-      return { studentId: row.studentId, name: student?.fullName ?? row.studentId, status: 'unmarked', lateMinutes: null, note: '' };
-    });
+  const roster = session ? attendanceRoster(state, session) : [];
 
   if (!session || !group || (!staff && !(['student', 'parent'].includes(user.role) &&
       (own.length || roster.some(row => linkedStudents(user).includes(row.studentId)))))) {
     fail(404, 'Session not found');
   }
+  const displayEntries = roster.map(entry => ({ ...entry, makeupStatus: centerRecords(state, 'makeupBookings').find(booking =>
+    booking.studentId === entry.studentId && booking.sourceSessionId === sessionId && booking.status !== 'cancelled')?.status ?? null }));
   const view = { sessionId, topic: session.topic, version: saved?.version ?? 0, taughtContent: saved?.taughtContent ?? '',
-    finalizedAt: saved?.finalizedAt ?? null, entries: roster, canEdit: session.active && (!saved?.finalizedAt || ['admin', 'manager'].includes(user.role)) };
+    finalizedAt: saved?.finalizedAt ?? null, entries: displayEntries, canEdit: session.active && (!saved?.finalizedAt || ['admin', 'manager'].includes(user.role)) };
   if (!finalize && method === 'GET') {
     if (staff) return view;
-    return { sessionId, finalizedAt: own.length ? view.finalizedAt : null, taughtContent: own.length ? view.taughtContent : '', entries: own, canEdit: false };
+    return { sessionId, finalizedAt: own.length ? view.finalizedAt : null, taughtContent: own.length ? view.taughtContent : '',
+      entries: displayEntries.filter(entry => own.some(row => row.studentId === entry.studentId)), canEdit: false };
   }
   if (!staff) fail(403, 'Only assigned staff can record attendance');
   if ((finalize && method !== 'POST') || (!finalize && method !== 'PUT')) fail(405, 'Method not allowed');
@@ -56,9 +55,11 @@ export function handleAttendance({ db, sessionId, finalize, method, user, input,
   const finalizedAt = saved?.finalizedAt ?? (finalize ? now : null);
   const version = view.version + 1;
   const record = { sessionId, taughtContent, entries, finalizedAt, version, audit, updatedAt: now, updatedBy: user.id };
-  const before = state.center;
+  const before = structuredClone(state.center);
   state.center = { ...before, attendance: [...centerRecords(state, 'attendance').filter(row => row.sessionId !== sessionId), record] };
   try {
+    reconcileBookings(state, sessionId);
+    if (finalizedAt) for (const entry of entries) notifyFamily(state, entry.studentId, 'Attendance results have been published.');
     db.save();
   } catch (error) {
     state.center = before;

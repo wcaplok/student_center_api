@@ -25,7 +25,7 @@ export const ROLES = Object.freeze({
   },
   assistant: {
     name: 'Teaching assistant',
-    description: 'Read assigned classes and record their attendance.',
+    description: 'Read assigned classes and record attendance. Grading requires explicit permission.',
     permissions: ['read'],
     scope: 'Assigned classes',
   },
@@ -67,18 +67,20 @@ export function can(user, action, studentId, state) {
 export function publicUser(user) {
   const isStudent = user.role === 'student';
   const legacyStaff = ['admin', 'teacher'].includes(user.role);
+  const financeRoutes = ['admin', 'manager', 'parent', 'student'].includes(user.role) ? ['/finance'] : [];
   return {
     id: user.id, username: user.username, email: user.email,
     roles: [user.role], role: user.role, studentId: user.studentId || null,
     branchIds: user.branchIds ?? [], classIds: user.classIds ?? [], studentIds: user.studentIds ?? [],
+    canGrade: user.canGrade ?? false,
     status: user.status, avatar: user.avatar || '', lastLogin: user.lastLogin || '', createdAt: user.createdAt,
     permissions: {
       '/students': [...(ROLES[user.role]?.permissions || [])],
       '/center': user.role === 'admin' ? ['read', 'create', 'edit', 'delete'] : ['read'],
       '/system/user': user.role === 'admin' ? ['read', 'create', 'edit', 'delete'] : [],
     },
-    dynamicRoutesList: isStudent ? ['/my-profile', '/center', '/profile'] : !legacyStaff ? ['/students', '/center', '/profile'] : [
-      '/dashboard', '/students', '/center', '/profile', ...(user.role === 'admin' ? ['/system', '/system/user', '/system/role'] : []),
+    dynamicRoutesList: isStudent ? ['/my-profile', '/center', '/learning-requests', '/study', ...financeRoutes, '/profile'] : !legacyStaff ? ['/students', '/center', '/learning-requests', '/study', ...financeRoutes, '/profile'] : [
+      '/dashboard', '/students', '/center', '/learning-requests', '/study', ...financeRoutes, '/profile', ...(user.role === 'admin' ? ['/system', '/system/user', '/system/role'] : []),
     ],
   };
 }
