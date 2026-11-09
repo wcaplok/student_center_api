@@ -1,0 +1,344 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import { createApplication } from '../app.mjs';
+import { hashPassword } from '../database.mjs';
+
+function readState(dataFile) {
+  const db = new DatabaseSync(dataFile, { readOnly: true });
+  try { return JSON.parse(db.prepare('SELECT payload FROM app_state WHERE id = 1').get().payload); }
+  finally { db.close(); }
+}
+
+async function fixture(t, legacyState) {
+  const testRoot = fileURLToPath(new URL('../.test-data/', import.meta.url));
+  mkdirSync(testRoot, { recursive: true });
+  const directory = mkdtempSync(join(testRoot, 'student-admin-test-'));
+  const dataFile = join(directory, 'database.sqlite');
+  const legacyFile = join(directory, 'database.json');
+  if (legacyState) writeFileSync(legacyFile, JSON.stringify(legacyState));
+  let server;
+  const start = async () => {
+    server = createApplication({ dataFile, legacyFile });
+    server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  };
+  const stop = async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); };
+  await start();
+  t.after(async () => { await stop(); unlinkSync(dataFile); if (legacyState) unlinkSync(legacyFile); rmdirSync(directory); });
+  const call = async (path, { token, method = 'GET', data, headers = {} } = {}) => {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const response = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, ...(data !== undefined ? { body: JSON.stringify(data) } : {}) });
+    const payload = response.status === 204 ? null : await response.json();
+    return { status: response.status, data: payload?.data, message: payload?.message, headers: response.headers };
+  };
+  const login = async (username, password = '123456') => {
+    const result = await call('/api/auth/login', { method: 'POST', data: { username, password } });
+    assert.equal(result.status, 200, result.message); return result.data;
+  };
+  return { call, login, dataFile, restart: async () => { await stop(); await start(); } };
+}
+
+const newStudent = {
+  studentCode: 'SV-NEW', fullName: 'New Student', email: 'new@student.edu', phone: '0901234567',
+  dateOfBirth: '2005-03-17', gender: 'other', major: 'Computer Science', className: 'CS-2026',
+  enrollmentYear: 2026, status: 'active', address: '', notes: '',
+};
+
+const avatarImage = `data:image/jpeg;base64,${readFileSync(new URL('./fixtures/avatar.jpg', import.meta.url)).toString('base64')}`;
+
+test('imports existing JSON once and preserves login and logout across restarts', async t => {
+  const legacyState = {
+    users: [{ id: 'legacy-admin', username: 'admin', role: 'admin', status: 'active', passwordHash: hashPassword('123456') }],
+    students: [{ ...newStudent, id: 'legacy-student' }],
+    center: { branches: [{ id: 'legacy-branch', name: 'Main', active: true }] },
+  };
+  const { call, login, dataFile, restart } = await fixture(t, legacyState);
+  const { token, user } = await login('admin');
+  assert.equal(user.id, 'legacy-admin');
+  assert.equal((await call('/api/v1/branches', { token })).data[0].id, 'legacy-branch');
+  assert.equal((await call('/api/students/legacy-student', { token })).data.id, 'legacy-student');
+  assert.equal(JSON.stringify(readState(dataFile)).includes(token), false);
+  assert.equal((await call('/api/v1/branches', { token, method: 'POST', data: { name: 'Annex', address: 'Second Street' } })).status, 200);
+  await restart();
+  assert.equal((await call('/api/auth/me', { token })).status, 200);
+  assert.equal((await call('/api/v1/branches', { token })).data.length, 2);
+  assert.equal((await call('/api/auth/logout', { token, method: 'POST' })).status, 200);
+  await restart();
+  assert.equal((await call('/api/auth/me', { token })).status, 401);
+});
+
+test('branch managers, assistants and parents have scoped access and revoked assignments persist', async t => {
+  const { call, login, dataFile, restart } = await fixture(t);
+  const admin = await login('admin');
+  const teacher = await login('teacher');
+  const post = async (path, data, token = admin.token) => call(path, { token, method: 'POST', data });
+  const create = async (resource, data) => {
+    const result = await post(`/api/v1/${resource}`, data);
+    assert.equal(result.status, 200, result.message);
+    return result.data.id;
+  };
+  const branchA = await create('branches', { name: 'A', address: 'A Street' });
+  const branchB = await create('branches', { name: 'B', address: 'B Street' });
+  const roomA = await create('rooms', { name: 'A1', branchId: branchA, capacity: 10 });
+  const roomB = await create('rooms', { name: 'B1', branchId: branchB, capacity: 10 });
+  const subjectId = await create('subjects', { name: 'Math' });
+  const courseId = await create('courses', { name: 'Math 9', subjectId, level: '9' });
+  const classA = await create('classes', { name: 'A', branchId: branchA, courseId, teacherId: teacher.user.id, capacity: 10 });
+  const classB = await create('classes', { name: 'B', branchId: branchB, courseId, teacherId: teacher.user.id, capacity: 10 });
+  await create('enrollments', { classId: classA, studentId: 'student-1' });
+  await create('enrollments', { classId: classA, studentId: 'student-2' });
+  await create('enrollments', { classId: classB, studentId: 'student-3' });
+  const sessionA = await create('sessions', { classId: classA, roomId: roomA, topic: 'Algebra', startsAt: '2027-01-01T10:00:00Z', endsAt: '2027-01-01T11:00:00Z' });
+  const sessionB = await create('sessions', { classId: classB, roomId: roomB, topic: 'Algebra', startsAt: '2027-01-02T10:00:00Z', endsAt: '2027-01-02T11:00:00Z' });
+  const inputs = {
+    manager: { username: 'manager1', email: 'manager@example.com', password: 'password123', role: 'manager', status: 'active', branchIds: [branchA] },
+    assistant: { username: 'assistant1', email: 'assistant@example.com', password: 'password123', role: 'assistant', status: 'active', classIds: [classA] },
+    parent: { username: 'parent1', email: 'parent@example.com', password: 'password123', role: 'parent', status: 'active', studentIds: ['student-1', 'student-3'] },
+  };
+  const actors = {};
+  for (const [role, input] of Object.entries(inputs)) {
+    assert.equal((await post('/api/users', input)).status, 200);
+    actors[role] = await login(input.username, input.password);
+  }
+  for (const role of ['manager', 'assistant']) {
+    const { token } = actors[role];
+    assert.deepEqual((await call('/api/v1/classes', { token })).data.map(row => row.id), [classA]);
+    assert.equal((await call(`/api/v1/classes/${classB}`, { token })).status, 404);
+    assert.equal((await call(`/api/v1/sessions/${sessionB}/attendance`, { token })).status, 404);
+    assert.equal((await call('/api/students', { token })).data.total, 2);
+    assert.equal((await call('/api/students/student-3', { token })).status, 403);
+    assert.equal((await post('/api/users', inputs.parent, token)).status, 403);
+  }
+  const managerToken = actors.manager.token;
+  assert.equal((await post('/api/v1/rooms', { name: 'Forbidden', branchId: branchB, capacity: 10 }, managerToken)).status, 403);
+  assert.equal((await call(`/api/v1/rooms/${roomB}`, { method: 'PUT', token: managerToken, data: { name: 'Moved', branchId: branchA, capacity: 10 } })).status, 404);
+  assert.equal((await post('/api/v1/rooms', { name: 'Allowed', branchId: branchA, capacity: 10 }, managerToken)).status, 200);
+  assert.equal((await post('/api/v1/subjects', { name: 'Forbidden' }, managerToken)).status, 403);
+  assert.equal((await post('/api/v1/rooms', { name: 'Forbidden', branchId: branchA, capacity: 10 }, actors.assistant.token)).status, 403);
+  const path = `/api/v1/sessions/${sessionA}/attendance`;
+  const roster = (await call(path, { token: actors.assistant.token })).data;
+  const marked = { ...roster, taughtContent: 'Algebra', entries: roster.entries.map(row => ({ ...row, status: 'present' })) };
+  assert.equal((await post(path + '/finalize', marked, actors.assistant.token)).status, 200);
+  const parentToken = actors.parent.token;
+  const children = await call('/api/students', { token: parentToken });
+  assert.deepEqual(children.data.list.map(row => row.id).sort(), ['student-1', 'student-3']);
+  assert.equal((await call('/api/students/student-2', { token: parentToken })).status, 403);
+  assert.deepEqual((await call(path, { token: parentToken })).data.entries.map(row => row.studentId), ['student-1']);
+  assert.equal((await call(path, { token: parentToken, method: 'PUT', data: marked })).status, 403);
+  assert.equal((await post('/api/users', { ...inputs.parent, username: 'invalidparent', email: 'invalid@example.com', studentIds: ['forged-id'] })).status, 400);
+  const update = await call(`/api/users/${actors.parent.user.id}`, {
+    token: admin.token, method: 'PUT', data: { ...inputs.parent, password: '', studentIds: ['student-3'] },
+  });
+  assert.equal(update.status, 200);
+  assert.equal((await call('/api/auth/me', { token: parentToken })).status, 401);
+  await restart();
+  assert.equal((await call('/api/auth/me', { token: parentToken })).status, 401);
+  const changed = await login(inputs.parent.username, 'password123');
+  assert.equal((await call(path, { token: changed.token })).status, 404);
+  const stored = readState(dataFile);
+  assert.deepEqual(stored.accessAudit.at(-1).before.studentIds, ['student-1', 'student-3']);
+  assert.deepEqual(stored.accessAudit.at(-1).after.studentIds, ['student-3']);
+});
+
+test('center scheduling enforces capacity, scope and archive dependencies', async t => {
+  const { call, login, dataFile } = await fixture(t);
+  const admin = await login('admin');
+  const teacher = await login('teacher');
+  const student = await login('student');
+  const post = (resource, data, token = admin.token) => call(`/api/v1/${resource}`, { token, method: 'POST', data });
+  const create = async (resource, data) => {
+    const result = await post(resource, data);
+    assert.equal(result.status, 200, result.message);
+    return result.data.id;
+  };
+  const branchId = await create('branches', { name: 'Main', address: '10 Main Street' });
+  const roomId = await create('rooms', { name: 'Room 1', branchId, capacity: 8 });
+  const subjectId = await create('subjects', { name: 'Mathematics' });
+  const courseId = await create('courses', { name: 'Algebra', subjectId, level: 'Grade 9' });
+  const classId = await create('classes', { name: '9A', courseId, branchId, teacherId: teacher.user.id, capacity: 1 });
+  const otherClassId = await create('classes', { name: '9B', courseId, branchId, teacherId: teacher.user.id, capacity: 8 });
+  await create('enrollments', { classId, studentId: student.user.studentId });
+  assert.equal((await post('enrollments', { classId, studentId: 'student-2' })).status, 409);
+  assert.equal((await post('subjects', { name: 'Physics' }, teacher.token)).status, 403);
+  assert.equal((await call(`/api/v1/classes/${otherClassId}`, { token: student.token })).status, 404);
+  assert.equal((await call('/api/v1/classes', { token: teacher.token })).data.length, 2);
+  const session = { classId, roomId, topic: 'Quadratics', startsAt: '2027-01-01T10:00:00Z', endsAt: '2027-01-01T11:00:00Z' };
+  const sessionId = await create('sessions', session);
+  assert.equal((await post('sessions', { ...session, classId: otherClassId })).status, 409);
+  assert.equal((await call('/api/v1/sessions', { token: student.token })).data[0].id, sessionId);
+  assert.equal((await call(`/api/v1/branches/${branchId}`, { token: admin.token, method: 'DELETE' })).status, 409);
+  assert.equal(readState(dataFile).center.sessions[0].id, sessionId);
+
+  const attendancePath = `/api/v1/sessions/${sessionId}/attendance`;
+  const draft = await call(attendancePath, { token: teacher.token });
+  const input = { version: draft.data.version, taughtContent: 'Solved quadratic equations', entries: draft.data.entries };
+  assert.equal(input.entries.length, 1);
+  assert.equal((await call(`${attendancePath}/finalize`, { method: 'POST', token: teacher.token, data: input })).status, 400);
+  const marked = { ...input, entries: input.entries.map(entry => ({ ...entry, status: 'present' })) };
+  assert.equal((await call(attendancePath, { method: 'PUT', token: student.token, data: marked })).status, 403);
+  assert.equal((await call(attendancePath, { method: 'PUT', token: teacher.token, data: marked })).status, 200);
+  assert.deepEqual((await call(attendancePath, { token: student.token })).data.entries, []);
+  assert.equal((await call(`${attendancePath}/finalize`, { method: 'POST', token: teacher.token, data: marked })).status, 409);
+  const finalize = { ...marked, version: 1 };
+  assert.equal((await call(`${attendancePath}/finalize`, { method: 'POST', token: teacher.token, data: finalize })).status, 200);
+  const own = await call(attendancePath, { token: student.token });
+  assert.equal(own.data.entries[0].status, 'present');
+  const correction = { ...finalize, version: 2, entries: marked.entries.map(entry => ({ ...entry, status: 'late', lateMinutes: 10 })) };
+  assert.equal((await call(attendancePath, { method: 'PUT', token: teacher.token, data: correction })).status, 409);
+  assert.equal((await call(attendancePath, { method: 'PUT', token: admin.token, data: correction })).status, 400);
+  assert.equal((await call(attendancePath, { method: 'PUT', token: admin.token, data: { ...correction, reason: 'Checked arrival log' } })).status, 200);
+  const audit = readState(dataFile).center.attendance[0].audit;
+  assert.equal(audit[0].before.entries[0].status, 'present');
+  assert.equal(audit[0].after.entries[0].lateMinutes, 10);
+});
+
+test('users can save only their own avatar; image and ownership persist without changing their role', async t => {
+  const { call, login, dataFile } = await fixture(t);
+  const admin = await login('admin');
+  for (const username of ['teacher', 'student']) {
+    const actor = await login(username);
+    const saved = await call('/api/auth/avatar', { token: actor.token, method: 'PUT', data: { avatar: avatarImage, id: admin.user.id, role: 'admin', roles: ['admin'], studentId: 'student-2' } });
+    assert.equal(saved.status, 200, saved.message);
+    assert.equal(saved.data.id, actor.user.id); assert.equal(saved.data.roles[0], username);
+    assert.equal(saved.data.studentId, actor.user.studentId); assert.equal(saved.data.avatar, avatarImage);
+    assert.equal((await call('/api/auth/me', { token: actor.token })).data.avatar, avatarImage);
+    assert.equal((await call(`/api/users/${admin.user.id}`, { token: actor.token, method: 'PUT', data: { ...admin.user, avatar: avatarImage } })).status, 403);
+    assert.equal(readState(dataFile).users.find(u => u.id === actor.user.id).avatar, avatarImage);
+  }
+  assert.equal((await call('/api/auth/me', { token: admin.token })).data.avatar, '');
+  assert.equal((await call('/api/auth/avatar', { method: 'PUT', data: { avatar: avatarImage } })).status, 401);
+});
+
+test('administrator can set an account avatar; omitted avatar preserves it and an empty value clears it', async t => {
+  const { call, login } = await fixture(t); const admin = await login('admin');
+  const teacher = (await call('/api/users', { token: admin.token })).data.find(u => u.role === 'teacher');
+  const path = `/api/users/${teacher.id}`;
+  const updated = await call(path, { token: admin.token, method: 'PUT', data: { ...teacher, avatar: avatarImage } });
+  assert.equal(updated.status, 200); assert.equal(updated.data.avatar, avatarImage);
+  assert.equal((await call(path, { token: admin.token, method: 'PUT', data: teacher })).data.avatar, '');
+  await call(path, { token: admin.token, method: 'PUT', data: { ...teacher, avatar: avatarImage } });
+  const { avatar, ...withoutAvatar } = teacher;
+  assert.equal((await call(path, { token: admin.token, method: 'PUT', data: withoutAvatar })).data.avatar, avatarImage);
+  const session = await login('teacher');
+  assert.equal((await call('/api/auth/avatar', { token: session.token, method: 'PUT', data: { avatar: '' } })).data.avatar, '');
+});
+
+test('avatar validation rejects SVG, URLs, corrupted images, nonsquare dimensions, and oversized payloads', async t => {
+  const { call, login } = await fixture(t); const { token } = await login('admin');
+  const bytes = Buffer.from(avatarImage.split(',')[1], 'base64');
+  let frame = -1;
+  for (let index = 2; index < bytes.length - 10; index++) if (bytes[index] === 0xff && [0xc0, 0xc2].includes(bytes[index + 1])) { frame = index + 2; break; }
+  assert.ok(frame > 0, 'Fixture must include JPEG frame dimensions');
+  const oversized = Buffer.from(bytes); oversized.writeUInt16BE(513, frame + 3); oversized.writeUInt16BE(513, frame + 5);
+  const nonsquare = Buffer.from(bytes); nonsquare.writeUInt16BE(255, frame + 3);
+  const invalid = [
+    'https://example.com/avatar.jpg', 'data:image/svg+xml;base64,PHN2Zy8+', 'data:image/jpeg;base64,aW52YWxpZA==',
+    `data:image/jpeg;base64,${oversized.toString('base64')}`, `data:image/jpeg;base64,${nonsquare.toString('base64')}`,
+    `data:image/jpeg;base64,${Buffer.alloc(129 * 1024).toString('base64')}`,
+  ];
+  for (const avatar of invalid) assert.equal((await call('/api/auth/avatar', { token, method: 'PUT', data: { avatar } })).status, 400);
+  assert.equal((await call('/api/auth/me', { token })).data.avatar, '');
+});
+
+test('anonymous requests cannot read or change student and account records', async t => {
+  const { call } = await fixture(t);
+  for (const path of ['/api/students', '/api/students/student-1', '/api/students/me', '/api/overview', '/api/users', '/api/roles', '/api/student-options']) assert.equal((await call(path)).status, 401);
+  assert.equal((await call('/api/students', { method: 'POST', data: newStudent })).status, 401);
+  assert.equal((await call('/api/auth/login', { method: 'POST', data: { username: 'admin', password: 'wrong' } })).status, 401);
+});
+
+test('administrator can create, update, and delete a student; data persists with hashed passwords', async t => {
+  const { call, login, dataFile } = await fixture(t);
+  const { token } = await login('admin');
+  const created = await call('/api/students', { token, method: 'POST', data: { ...newStudent, id: 'forged-id', roles: ['admin'] } });
+  assert.equal(created.status, 200); assert.notEqual(created.data.id, 'forged-id'); assert.equal(created.data.roles, undefined);
+  assert.equal((await call('/api/students', { token, method: 'POST', data: newStudent })).status, 409);
+  const updated = await call(`/api/students/${created.data.id}`, { token, method: 'PUT', data: { ...created.data, fullName: 'Updated Student' } });
+  assert.equal(updated.status, 200); assert.equal(updated.data.fullName, 'Updated Student');
+  let stored = readState(dataFile);
+  assert.equal(stored.students.find(s => s.id === created.data.id).fullName, 'Updated Student');
+  assert.ok(stored.users.every(u => !('password' in u) && u.passwordHash && !u.passwordHash.includes('123456')));
+  assert.equal((await call(`/api/students/${created.data.id}`, { token, method: 'DELETE' })).status, 200);
+  assert.equal((await call(`/api/students/${created.data.id}`, { token })).status, 404);
+  stored = readState(dataFile); assert.ok(!stored.students.some(s => s.id === created.data.id));
+});
+
+test('teacher can view and edit but cannot create, delete, or manage accounts', async t => {
+  const { call, login } = await fixture(t);
+  const { token } = await login('teacher');
+  const students = await call('/api/students', { token }); assert.equal(students.status, 200); assert.ok(students.data.total > 1);
+  const student = students.data.list[0];
+  assert.equal((await call(`/api/students/${student.id}`, { token, method: 'PUT', data: { ...student, notes: 'Updated by teacher' } })).status, 200);
+  assert.equal((await call('/api/students', { token, method: 'POST', data: newStudent })).status, 403);
+  assert.equal((await call(`/api/students/${student.id}`, { token, method: 'DELETE' })).status, 403);
+  for (const path of ['/api/users', '/api/roles', '/api/student-options']) assert.equal((await call(path, { token })).status, 403);
+  assert.equal((await call('/api/users', { token, method: 'POST', data: { username: 'hacker', role: 'admin' } })).status, 403);
+});
+
+test('student can only read their own profile even with forged IDs and role parameters', async t => {
+  const { call, login } = await fixture(t);
+  const { token, user } = await login('student');
+  const own = await call('/api/students/me', { token }); assert.equal(own.status, 200); assert.equal(own.data.id, user.studentId);
+  assert.equal((await call(`/api/students/${user.studentId}`, { token })).status, 200);
+  for (const path of ['/api/students', '/api/students?studentId=student-1&role=admin', '/api/students/student-2', '/api/students/unknown', '/api/overview', '/api/users', '/api/roles', '/api/student-options']) assert.equal((await call(path, { token })).status, 403, path);
+  assert.equal((await call('/api/students', { token, method: 'POST', data: newStudent })).status, 403);
+  assert.equal((await call(`/api/students/${user.studentId}`, { token, method: 'PUT', data: own.data })).status, 403);
+  assert.equal((await call(`/api/students/${user.studentId}`, { token, method: 'DELETE' })).status, 403);
+  const routes = await call('/api/roles/routes?roles=admin', { token }); assert.deepEqual(routes.data, ['/my-profile', '/center', '/profile']);
+  const profileEscalation = await call('/api/auth/profile', { token, method: 'PUT', data: { roles: ['admin'] } }); assert.equal(profileEscalation.status, 404);
+});
+
+test('admin can assign student accounts; role changes and disabling revoke sessions immediately', async t => {
+  const { call, login } = await fixture(t);
+  const admin = await login('admin');
+  const accountData = { username: 'learner2', email: 'learner2@university.edu', password: 'Password123!', role: 'student', studentId: 'student-2', status: 'active' };
+  const created = await call('/api/users', { token: admin.token, method: 'POST', data: accountData }); assert.equal(created.status, 200); assert.equal(created.data.passwordHash, undefined);
+  assert.equal((await call('/api/users', { token: admin.token, method: 'POST', data: { ...accountData, username: 'duplicate', email: 'duplicate@university.edu' } })).status, 409);
+  let student = await login('learner2', 'Password123!');
+  assert.equal((await call('/api/students/me', { token: student.token })).data.id, 'student-2');
+  assert.equal((await call(`/api/users/${created.data.id}`, { token: admin.token, method: 'PUT', data: { ...accountData, password: '', role: 'teacher', studentId: null } })).status, 200);
+  assert.equal((await call('/api/auth/me', { token: student.token })).status, 401);
+  const teacher = await login('learner2', 'Password123!'); assert.equal((await call('/api/students', { token: teacher.token })).status, 200);
+  await call(`/api/users/${created.data.id}`, { token: admin.token, method: 'PUT', data: { ...accountData, password: '', role: 'teacher', status: 'inactive' } });
+  assert.equal((await call('/api/students', { token: teacher.token })).status, 401);
+  assert.equal((await call('/api/auth/login', { method: 'POST', data: { username: 'learner2', password: 'Password123!' } })).status, 401);
+});
+
+test('self-demotion and linked-profile deletion are rejected', async t => {
+  const { call, login } = await fixture(t);
+  const { token, user } = await login('admin');
+  assert.equal((await call(`/api/users/${user.id}`, { token, method: 'DELETE' })).status, 400);
+  assert.equal((await call(`/api/users/${user.id}`, { token, method: 'PUT', data: { ...user, role: 'teacher' } })).status, 400);
+  assert.equal((await call(`/api/users/${user.id}`, { token, method: 'PUT', data: { ...user, role: 'admin', status: 'inactive' } })).status, 400);
+  assert.equal((await call('/api/students/student-1', { token, method: 'DELETE' })).status, 409);
+  assert.equal((await call('/api/users', { token, method: 'POST', data: { username: 'broken', email: 'broken@uni.edu', password: 'Password123!', role: 'student', studentId: 'missing', status: 'active' } })).status, 400);
+});
+
+test('filters, paging, and server-side input validation work', async t => {
+  const { call, login } = await fixture(t); const { token } = await login('admin');
+  const filtered = await call('/api/students?search=SV2024001&pageSize=1', { token }); assert.equal(filtered.data.total, 1); assert.equal(filtered.data.list[0].studentCode, 'SV2024001');
+  const page = await call('/api/students?current=2&pageSize=2', { token }); assert.equal(page.data.list.length, 2); assert.equal(page.data.current, 2);
+  for (const changes of [{ dateOfBirth: '2005-02-31' }, { email: 'invalid' }, { enrollmentYear: 1 }, { status: 'invalid' }, { fullName: ' ' }]) assert.equal((await call('/api/students', { token, method: 'POST', data: { ...newStudent, ...changes } })).status, 400);
+});
+
+test('logout and password changes invalidate sessions', async t => {
+  const { call, login } = await fixture(t);
+  const first = await login('teacher'); const second = await login('teacher');
+  assert.equal((await call('/api/auth/logout', { token: first.token, method: 'POST' })).status, 200);
+  assert.equal((await call('/api/auth/me', { token: first.token })).status, 401);
+  assert.equal((await call('/api/auth/change-password', { token: second.token, method: 'POST', data: { oldPassword: '123456', newPassword: 'NewPassword123!' } })).status, 200);
+  assert.equal((await call('/api/auth/me', { token: second.token })).status, 401);
+  await login('teacher', 'NewPassword123!');
+  assert.equal((await call('/api/auth/login', { method: 'POST', data: { username: 'teacher', password: '123456' } })).status, 401);
+});
+
+test('separate frontend origins support CORS and disallow unconfigured origins', async t => {
+  const { call } = await fixture(t);
+  const allowed = await call('/api/students', { method: 'OPTIONS', headers: { Origin: 'http://localhost:5173' } });
+  assert.equal(allowed.status, 204); assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:5173');
+  assert.equal((await call('/api/health', { headers: { Origin: 'https://untrusted.example' } })).status, 403);
+});
