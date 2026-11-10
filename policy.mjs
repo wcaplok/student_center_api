@@ -47,7 +47,7 @@ export function classAccess(user, group, state) {
   if (user.role === 'manager') return (user.branchIds ?? []).includes(group.branchId);
   if (user.role === 'teacher') return group.teacherId === user.id;
   if (user.role === 'assistant') return (user.classIds ?? []).includes(group.id);
-  return (state.center?.enrollments ?? []).some(row => row.active && row.classId === group.id && linkedStudents(user).includes(row.studentId));
+  return (state.center?.enrollments ?? []).some(row => row.classId === group.id && linkedStudents(user).includes(row.studentId));
 }
 
 export function studentAccess(user, studentId, state) {

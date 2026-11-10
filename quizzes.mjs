@@ -24,8 +24,15 @@ function finishAttempt(state, attempt, now) {
   notifyFamily(state, attempt.studentId, 'A quiz attempt has been submitted. Results follow the quiz release policy.');
 }
 export function expireQuizAttempts(db, now = Date.now()) {
-  const expired = rows(db.state, 'quizAttempts').filter(row => !row.submittedAt && Date.parse(row.endsAt) <= now);
-  if (expired.length) save(db, () => expired.forEach(attempt => finishAttempt(db.state, attempt, now)));
+  const expired = rows(db.state, 'quizAttempts').filter(row => !row.submittedAt && (Date.parse(row.endsAt) <= now ||
+    !enrolledForStudy(db.state, rows(db.state, 'quizzes').find(quiz => quiz.id === row.quizId), row.studentId, now)));
+  if (expired.length) save(db, () => expired.forEach(attempt => {
+    if (Date.parse(attempt.endsAt) > now) {
+      attempt.endsAt = new Date(now).toISOString();
+      attempt.endedReason = 'Enrollment is paused or withdrawn';
+    }
+    finishAttempt(db.state, attempt, now);
+  }));
 }
 
 export function handleQuizzes({ db, user, path, method, input, fail, now = Date.now() }) {
@@ -41,6 +48,7 @@ export function handleQuizzes({ db, user, path, method, input, fail, now = Date.
       id: attempt.id, quizId: quiz.id, title: quiz.title, studentId: attempt.studentId,
       studentName: state.students.find(row => row.id === attempt.studentId)?.fullName ?? attempt.studentId,
       startedAt: attempt.startedAt, endsAt: attempt.endsAt, submittedAt: attempt.submittedAt, revision: attempt.revision,
+      endedReason: attempt.endedReason ?? null,
       serverTime: new Date(now).toISOString(), score: resultVisible ? attempt.score : null,
       maxScore: attempt.questions.reduce((sum, question) => sum + question.points, 0),
       questions: attempt.questions.map(({ correctOptionIds, ...question }) => ({ ...question,
@@ -55,7 +63,7 @@ export function handleQuizzes({ db, user, path, method, input, fail, now = Date.
     return { ...summary, className: groupForStudy(state, quiz)?.name, questionCount: questions.length,
       maxScore: questions.reduce((sum, question) => sum + question.points, 0),
       canManage: studyAuthor(user, quiz, state), canAttempt: user.role === 'student' && !!quiz.publishedAt &&
-        enrolledForStudy(state, quiz, user.studentId) && now >= Date.parse(quiz.opensAt) && now < Date.parse(quiz.closesAt) &&
+        enrolledForStudy(state, quiz, user.studentId, now) && now >= Date.parse(quiz.opensAt) && now < Date.parse(quiz.closesAt) &&
         (ownAttempts.some(row => !row.submittedAt) || ownAttempts.length < quiz.maxAttempts),
       bestScore: released(quiz) && completed.length ? Math.max(...completed.map(row => row.score)) : null };
   };
@@ -122,7 +130,7 @@ export function handleQuizzes({ db, user, path, method, input, fail, now = Date.
     if (method === 'GET') return rows(state, 'quizAttempts').filter(row => row.quizId === quiz.id &&
       (staffAccess(quiz) || ownsStudent(user, row.studentId))).map(attemptView);
     if (method !== 'POST') fail(405, 'Method not allowed');
-    if (user.role !== 'student' || !enrolledForStudy(state, quiz, user.studentId)) fail(403, 'Only enrolled students can take a quiz');
+    if (user.role !== 'student' || !enrolledForStudy(state, quiz, user.studentId, now)) fail(403, 'Only enrolled students can take a quiz');
     if (now < Date.parse(quiz.opensAt) || now >= Date.parse(quiz.closesAt)) fail(409, 'Quiz is outside its time window');
     const previous = rows(state, 'quizAttempts').filter(row => row.quizId === quiz.id && row.studentId === user.studentId);
     const current = previous.find(row => !row.submittedAt);

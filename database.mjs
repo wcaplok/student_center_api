@@ -15,7 +15,7 @@ export function verifyPassword(password, hash) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-function initialState(legacyFile, { production, adminPassword }) {
+export function initialState(legacyFile, { production, adminPassword }) {
   if (legacyFile && existsSync(legacyFile)) {
     const state = JSON.parse(readFileSync(legacyFile, 'utf8'));
     if (!Array.isArray(state.students) || !Array.isArray(state.users)) throw new Error('Invalid database format');
@@ -74,6 +74,7 @@ export function openDatabase(file, { production = false, adminPassword, legacyFi
     let state = JSON.parse(current.payload);
     return {
       get state() { return state; },
+      run: work => work(),
       save() {
         try {
           if (update.run(JSON.stringify(state), current.revision).changes !== 1) throw new Error('Concurrent database write');

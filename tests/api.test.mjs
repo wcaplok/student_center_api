@@ -1,14 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync, existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { createApplication } from '../app.mjs';
-import { hashPassword } from '../database.mjs';
+import { hashPassword, initialState } from '../database.mjs';
+import { openPostgresDatabase } from '../postgres-database.mjs';
+import pg from 'pg';
+import { centerDate } from '../enrollment-policy.mjs';
 
-function readState(dataFile) {
+const postgresFixtures = new Map();
+async function readState(dataFile) {
+  if (postgresFixtures.has(dataFile)) {
+    const db = postgresFixtures.get(dataFile);
+    return db.run(() => structuredClone(db.state));
+  }
   const db = new DatabaseSync(dataFile, { readOnly: true });
   try { return JSON.parse(db.prepare('SELECT payload FROM app_state WHERE id = 1').get().payload); }
   finally { db.close(); }
@@ -22,13 +30,34 @@ async function fixture(t, legacyState) {
   const legacyFile = join(directory, 'database.json');
   if (legacyState) writeFileSync(legacyFile, JSON.stringify(legacyState));
   let server;
+  const schema = 'api_test_' + directory.split(/[\\/]/).pop().replace(/[^a-z0-9]/gi, '_').toLowerCase();
   const start = async () => {
-    server = createApplication({ dataFile, legacyFile });
+    let database;
+    if (process.env.TEST_DATABASE_URL) {
+      database = await openPostgresDatabase({
+        connectionString: process.env.TEST_DATABASE_URL, schema,
+        initialStateFactory: () => initialState(legacyFile, {}),
+      });
+      postgresFixtures.set(dataFile, database);
+    }
+    server = createApplication({ dataFile, legacyFile, database });
     server.listen(0, '127.0.0.1'); await once(server, 'listening');
   };
-  const stop = async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); };
+  const stop = async () => {
+    server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await server.databaseClosed;
+  };
   await start();
-  t.after(async () => { await stop(); unlinkSync(dataFile); if (legacyState) unlinkSync(legacyFile); rmdirSync(directory); });
+  t.after(async () => {
+    await stop();
+    if (process.env.TEST_DATABASE_URL) {
+      const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
+      try { await pool.query(`DROP SCHEMA "${schema}" CASCADE`); }
+      finally { await pool.end(); postgresFixtures.delete(dataFile); }
+    }
+    if (existsSync(dataFile)) unlinkSync(dataFile);
+    if (legacyState) unlinkSync(legacyFile);
+    rmdirSync(directory);
+  });
   const call = async (path, { token, method = 'GET', data, headers = {} } = {}) => {
     const base = `http://127.0.0.1:${server.address().port}`;
     const response = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, ...(data !== undefined ? { body: JSON.stringify(data) } : {}) });
@@ -120,7 +149,7 @@ test('imports existing JSON once and preserves login and logout across restarts'
   assert.equal(user.id, 'legacy-admin');
   assert.equal((await call('/api/v1/branches', { token })).data[0].id, 'legacy-branch');
   assert.equal((await call('/api/students/legacy-student', { token })).data.id, 'legacy-student');
-  assert.equal(JSON.stringify(readState(dataFile)).includes(token), false);
+  assert.equal(JSON.stringify(await readState(dataFile)).includes(token), false);
   assert.equal((await call('/api/v1/branches', { token, method: 'POST', data: { name: 'Annex', address: 'Second Street' } })).status, 200);
   await restart();
   assert.equal((await call('/api/auth/me', { token })).status, 200);
@@ -188,6 +217,24 @@ test('branch managers, assistants and parents have scoped access and revoked ass
   assert.equal((await call('/api/students/student-2', { token: parentToken })).status, 403);
   assert.deepEqual((await call(path, { token: parentToken })).data.entries.map(row => row.studentId), ['student-1']);
   assert.equal((await call(path, { token: parentToken, method: 'PUT', data: marked })).status, 403);
+  const parentEnrollments = (await call('/api/v1/enrollments', { token: parentToken })).data;
+  const enrollmentA = parentEnrollments.find(row => row.classId === classA && row.studentId === 'student-1');
+  const enrollmentB = parentEnrollments.find(row => row.classId === classB && row.studentId === 'student-3');
+  const pauseInput = { type: 'pause', studentId: 'student-1', enrollmentIds: [enrollmentA.id],
+    effectiveDate: centerDate(), resumeDate: centerDate(Date.now() + 2 * 86400000), reason: 'Family trip' };
+  const pause = await post('/api/v1/enrollment-requests', pauseInput, parentToken);
+  assert.equal(pause.status, 200, pause.message);
+  assert.equal((await call('/api/v1/enrollment-requests', { token: actors.assistant.token })).data.length, 0);
+  const approvedPause = await post('/api/v1/enrollment-requests/' + pause.data[0].id + '/decision', {
+    status: 'approved', feePlan: 'Carry forward according to center policy', returnPlan: 'Resume the same class',
+  }, managerToken);
+  assert.equal(approvedPause.status, 200, approvedPause.message);
+  assert.equal((await call('/api/v1/enrollments', { token: parentToken })).data.find(row => row.id === enrollmentA.id).status, 'paused');
+  const crossBranch = await post('/api/v1/enrollment-requests', { ...pauseInput, type: 'withdraw', studentId: 'student-3', enrollmentIds: [enrollmentB.id] }, parentToken);
+  assert.equal(crossBranch.status, 200);
+  assert.equal((await post('/api/v1/enrollment-requests/' + crossBranch.data[0].id + '/decision', {
+    status: 'approved', feePlan: 'Close the account',
+  }, managerToken)).status, 404);
   assert.equal((await post('/api/users', { ...inputs.parent, username: 'invalidparent', email: 'invalid@example.com', studentIds: ['forged-id'] })).status, 400);
   const update = await call(`/api/users/${actors.parent.user.id}`, {
     token: admin.token, method: 'PUT', data: { ...inputs.parent, password: '', studentIds: ['student-3'] },
@@ -198,7 +245,8 @@ test('branch managers, assistants and parents have scoped access and revoked ass
   assert.equal((await call('/api/auth/me', { token: parentToken })).status, 401);
   const changed = await login(inputs.parent.username, 'password123');
   assert.equal((await call(path, { token: changed.token })).status, 404);
-  const stored = readState(dataFile);
+  assert.equal((await call('/api/v1/enrollment-requests', { token: changed.token })).data.some(row => row.studentId === 'student-1'), false);
+  const stored = await readState(dataFile);
   assert.deepEqual(stored.accessAudit.at(-1).before.studentIds, ['student-1', 'student-3']);
   assert.deepEqual(stored.accessAudit.at(-1).after.studentIds, ['student-3']);
   const gradingAccess = await call(`/api/users/${actors.assistant.user.id}`, { token: admin.token, method: 'PUT',
@@ -235,7 +283,7 @@ test('center scheduling enforces capacity, scope and archive dependencies', asyn
   assert.equal((await post('sessions', { ...session, classId: otherClassId })).status, 409);
   assert.equal((await call('/api/v1/sessions', { token: student.token })).data[0].id, sessionId);
   assert.equal((await call(`/api/v1/branches/${branchId}`, { token: admin.token, method: 'DELETE' })).status, 409);
-  assert.equal(readState(dataFile).center.sessions[0].id, sessionId);
+  assert.equal((await readState(dataFile)).center.sessions[0].id, sessionId);
 
   const attendancePath = `/api/v1/sessions/${sessionId}/attendance`;
   const draft = await call(attendancePath, { token: teacher.token });
@@ -255,7 +303,7 @@ test('center scheduling enforces capacity, scope and archive dependencies', asyn
   assert.equal((await call(attendancePath, { method: 'PUT', token: teacher.token, data: correction })).status, 409);
   assert.equal((await call(attendancePath, { method: 'PUT', token: admin.token, data: correction })).status, 400);
   assert.equal((await call(attendancePath, { method: 'PUT', token: admin.token, data: { ...correction, reason: 'Checked arrival log' } })).status, 200);
-  const audit = readState(dataFile).center.attendance[0].audit;
+  const audit = (await readState(dataFile)).center.attendance[0].audit;
   assert.equal(audit[0].before.entries[0].status, 'present');
   assert.equal(audit[0].after.entries[0].lateMinutes, 10);
 
@@ -297,7 +345,7 @@ test('users can save only their own avatar; image and ownership persist without 
     assert.equal(saved.data.studentId, actor.user.studentId); assert.equal(saved.data.avatar, avatarImage);
     assert.equal((await call('/api/auth/me', { token: actor.token })).data.avatar, avatarImage);
     assert.equal((await call(`/api/users/${admin.user.id}`, { token: actor.token, method: 'PUT', data: { ...admin.user, avatar: avatarImage } })).status, 403);
-    assert.equal(readState(dataFile).users.find(u => u.id === actor.user.id).avatar, avatarImage);
+    assert.equal((await readState(dataFile)).users.find(u => u.id === actor.user.id).avatar, avatarImage);
   }
   assert.equal((await call('/api/auth/me', { token: admin.token })).data.avatar, '');
   assert.equal((await call('/api/auth/avatar', { method: 'PUT', data: { avatar: avatarImage } })).status, 401);
@@ -349,12 +397,12 @@ test('administrator can create, update, and delete a student; data persists with
   assert.equal((await call('/api/students', { token, method: 'POST', data: newStudent })).status, 409);
   const updated = await call(`/api/students/${created.data.id}`, { token, method: 'PUT', data: { ...created.data, fullName: 'Updated Student' } });
   assert.equal(updated.status, 200); assert.equal(updated.data.fullName, 'Updated Student');
-  let stored = readState(dataFile);
+  let stored = await readState(dataFile);
   assert.equal(stored.students.find(s => s.id === created.data.id).fullName, 'Updated Student');
   assert.ok(stored.users.every(u => !('password' in u) && u.passwordHash && !u.passwordHash.includes('123456')));
   assert.equal((await call(`/api/students/${created.data.id}`, { token, method: 'DELETE' })).status, 200);
   assert.equal((await call(`/api/students/${created.data.id}`, { token })).status, 404);
-  stored = readState(dataFile); assert.ok(!stored.students.some(s => s.id === created.data.id));
+  stored = await readState(dataFile); assert.ok(!stored.students.some(s => s.id === created.data.id));
 });
 
 test('teacher can view and edit but cannot create, delete, or manage accounts', async t => {

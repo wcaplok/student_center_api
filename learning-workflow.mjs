@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { classAccess, linkedStudents } from './policy.mjs';
+import { enrollmentActiveOn, enrollmentHoldsSeat } from './enrollment-policy.mjs';
 
 export const rows = (state, key) => state.center?.[key] ?? [];
 const sessionById = (state, id) => rows(state, 'sessions').find(row => row.id === id);
@@ -31,9 +32,9 @@ export function save(db, change) {
 export function attendanceRoster(state, session) {
   const saved = rows(state, 'attendance').find(row => row.sessionId === session.id);
   if (saved?.finalizedAt) return saved.entries;
-  const enrollmentIds = rows(state, 'enrollments').filter(row => row.active && row.classId === session.classId).map(row => row.studentId);
+  const enrollmentIds = rows(state, 'enrollments').filter(row => enrollmentActiveOn(row, session.startsAt) && row.classId === session.classId).map(row => row.studentId);
   const bookingIds = rows(state, 'makeupBookings').filter(row => row.targetSessionId === session.id && row.status === 'booked').map(row => row.studentId);
-  const ids = new Set([...(saved?.entries ?? []).filter(row => !row.makeupBookingId).map(row => row.studentId), ...enrollmentIds, ...bookingIds]);
+  const ids = new Set([...enrollmentIds, ...bookingIds]);
   return [...ids].map(studentId => {
     const existing = saved?.entries.find(row => row.studentId === studentId);
     const booking = rows(state, 'makeupBookings').find(row => row.targetSessionId === session.id && row.studentId === studentId && row.status === 'booked');
@@ -89,7 +90,7 @@ export function handleWorkflow({ db, user, path, method, input, query, fail }) {
     if (user.role !== 'parent' || !family(user, input.studentId)) fail(403, 'Only a linked parent can request leave');
     const session = findSession(input.sessionId);
     if (!session?.active || !groupFor(state, session)?.active || Date.parse(session.startsAt) <= Date.now()) fail(400, 'Choose an upcoming active session');
-    if (!rows(state, 'enrollments').some(row => row.active && row.classId === session.classId && row.studentId === input.studentId)) fail(403, 'Student is not enrolled in this class');
+    if (!rows(state, 'enrollments').some(row => enrollmentActiveOn(row, session.startsAt) && row.classId === session.classId && row.studentId === input.studentId)) fail(403, 'Student is not participating in this session');
     if (rows(state, 'attendance').some(row => row.sessionId === session.id && row.finalizedAt)) fail(409, 'Attendance is already finalized');
     if (rows(state, 'leaveRequests').some(row => row.studentId === input.studentId && row.sessionId === session.id && ['pending', 'approved'].includes(row.status))) fail(409, 'A leave request already exists');
     const row = { id: randomUUID(), studentId: input.studentId, sessionId: session.id, reason: validReason(input.reason),
@@ -113,6 +114,8 @@ export function handleWorkflow({ db, user, path, method, input, query, fail }) {
     if (row.status === status) return enrich(row);
     if (row.status !== 'pending') fail(409, 'Request is no longer pending');
     if (status === 'approved' && (!findSession(row.sessionId)?.active || !groupFor(state, findSession(row.sessionId))?.active)) fail(409, 'Session is no longer active');
+    if (status === 'approved' && !rows(state, 'enrollments').some(enrollment => enrollment.studentId === row.studentId &&
+      enrollment.classId === findSession(row.sessionId)?.classId && enrollmentActiveOn(enrollment, findSession(row.sessionId).startsAt))) fail(409, 'Student is not participating in this session');
     if (rows(state, 'attendance').some(item => item.sessionId === row.sessionId && item.finalizedAt)) fail(409, 'Attendance has already been finalized');
     const reason = status === 'rejected' ? validReason(input.reason) : '';
     return save(db, () => {
@@ -123,7 +126,9 @@ export function handleWorkflow({ db, user, path, method, input, query, fail }) {
   }
   if (path === '/api/v1/makeup-absences' && method === 'GET') {
     return rows(state, 'attendance').filter(row => row.finalizedAt && findSession(row.sessionId)?.active).flatMap(record => record.entries
-      .filter(entry => entry.status === 'excused' && family(user, entry.studentId) && !entry.makeupBookingId)
+      .filter(entry => entry.status === 'excused' && family(user, entry.studentId) && !entry.makeupBookingId &&
+        rows(state, 'enrollments').some(enrollment => enrollment.studentId === entry.studentId &&
+          enrollment.classId === findSession(record.sessionId)?.classId && enrollmentHoldsSeat(enrollment)))
       .map(entry => enrich({ studentId: entry.studentId, sourceSessionId: record.sessionId })));
   }
   const options = (studentId, sourceSessionId) => {
@@ -134,7 +139,7 @@ export function handleWorkflow({ db, user, path, method, input, query, fail }) {
     const originalEntry = attendance?.entries.find(row => row.studentId === studentId);
     if (!source?.active || !sourceGroup?.active || originalEntry?.status !== 'excused' || originalEntry.makeupBookingId) fail(400, 'Select a finalized excused absence');
     if (rows(state, 'makeupBookings').some(row => row.studentId === studentId && row.sourceSessionId === sourceSessionId && row.status !== 'cancelled')) return [];
-    const enrollmentClasses = rows(state, 'enrollments').filter(row => row.active && row.studentId === studentId).map(row => row.classId);
+    const studentEnrollments = rows(state, 'enrollments').filter(row => row.studentId === studentId);
     const reserved = rows(state, 'makeupBookings').filter(row => row.studentId === studentId && row.status === 'booked').map(row => row.targetSessionId);
     return rows(state, 'sessions').filter(target => {
       const group = groupFor(state, target);
@@ -142,13 +147,16 @@ export function handleWorkflow({ db, user, path, method, input, query, fail }) {
       if (!target.active || !group?.active || !room?.active || group.id === sourceGroup.id ||
           group.branchId !== sourceGroup.branchId || group.courseId !== sourceGroup.courseId ||
           target.topic.trim().toLowerCase() !== source.topic.trim().toLowerCase() ||
-          Date.parse(target.startsAt) <= Date.now() || enrollmentClasses.includes(group.id)) return false;
+          Date.parse(target.startsAt) <= Date.now() ||
+          !studentEnrollments.some(enrollment => enrollment.classId === sourceGroup.id && enrollmentActiveOn(enrollment, target.startsAt)) ||
+          studentEnrollments.some(enrollment => enrollment.classId === group.id && enrollmentActiveOn(enrollment, target.startsAt))) return false;
       if (rows(state, 'attendance').some(row => row.sessionId === target.id && row.finalizedAt)) return false;
-      const count = rows(state, 'enrollments').filter(row => row.active && row.classId === group.id).length +
+      const count = rows(state, 'enrollments').filter(row => enrollmentHoldsSeat(row, target.startsAt) && row.classId === group.id).length +
         rows(state, 'makeupBookings').filter(row => row.targetSessionId === target.id && row.status === 'booked').length;
       if (count >= Math.min(room.capacity, group.capacity)) return false;
       return !rows(state, 'sessions').some(row => row.active && row.id !== target.id &&
-        (enrollmentClasses.includes(row.classId) || reserved.includes(row.id)) && overlaps(row, target));
+        (studentEnrollments.some(enrollment => enrollment.classId === row.classId && enrollmentActiveOn(enrollment, row.startsAt)) ||
+          reserved.includes(row.id)) && overlaps(row, target));
     }).map(row => ({ id: row.id, label: describeSession(row.id) }));
   };
   if (path === '/api/v1/makeup-options' && method === 'GET') return options(query.get('studentId'), query.get('sourceSessionId'));

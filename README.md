@@ -1,6 +1,6 @@
 # student_center_api
 
-Node.js 22.13+; no external runtime packages. Run independently:
+Node.js 22.13+ and PostgreSQL support through pg. Install dependencies with npm ci, then run independently:
 
 ```sh
 npm run dev
@@ -44,7 +44,7 @@ Account input: username, email, password (required on creation; at least eight c
 
 Account create/update also accepts `avatar`: a square JPEG data URL up to 512×512 pixels and 128 KB, or an empty string to clear it. Omit the field to keep the existing image. `/api/auth/avatar` accepts `{ avatar }`; account IDs and roles supplied in this body cannot change the authenticated identity. The frontend accepts source JPG/PNG files up to 2 MB, applies crop/zoom/rotation, then submits a 256×256 JPEG. Images are stored with account data and returned by the account/session endpoints. Avatar changes do not revoke sessions or change academic-record permissions.
 
-SQLite stores application state and session token hashes in data/database.sqlite. An existing database.json beside the SQLite file is imported once, when the database is initialized. Set LEGACY_DATA_FILE to import from another location. An existing DATA_FILE ending in .json is treated as the import path and SQLite uses the same basename with .sqlite. The source JSON is retained. Development seeds admin, teacher, and student with password 123456 only when there is no prior data. Fresh production databases require ADMIN_PASSWORD and create only Admin. Run one API process per database file. This version stores the existing data model in a transactionally updated snapshot.
+PostgreSQL is selected when DATABASE_URL is configured. Existing DATA_FILE configurations continue to use SQLite until that setting is provided. PostgreSQL stores the current model in a JSONB app_state row. Each request reads and locks its own snapshot, and mutations commit before a success response is sent. This preserves existing business rules and prevents lost writes across API instances. The snapshot lock serializes requests; normalized relational tables and finer-grained locking remain future work.
 
 
 Use `GET /api/v1/sessions/{id}/attendance` to read attendance. Admin and assigned teachers can save a draft with `PUT` and finalize with `POST /api/v1/sessions/{id}/attendance/finalize`. Writes send the current version, lesson content and complete roster. After finalization, Admin can correct the record with a reason, and the original values are retained in the audit trail. Students receive only their own finalized entry.
@@ -57,7 +57,7 @@ GET /api/v1/makeup-absences lists a student or linked parent's finalized excused
 
 Booked students appear on the target attendance roster. Finalized present or late attendance completes the booking. Corrections recalculate its status. Archiving a session cancels pending bookings. Rescheduling sessions with makeup history is blocked to preserve the link. One API process must serve the SQLite file.
 
-GET /api/v1/notifications lists the signed-in account's persisted inbox. POST /api/v1/notifications/{id}/read marks a message read. Zalo, push, preservation requests and permanent withdrawal are pending work.
+GET /api/v1/notifications lists the signed-in account's persisted inbox. POST /api/v1/notifications/{id}/read marks a message read. Zalo and push are pending work. Enrollment preservation and withdrawal are implemented as described below.
 
 ## Homework and multiple-choice quizzes
 
@@ -76,3 +76,54 @@ GET /api/v1/attempts/{id} retrieves an authorized attempt. PUT /api/v1/attempts/
 GET/POST /api/v1/charges lists scoped records or creates a charge for an enrolled student. GET /api/v1/charges/{id} includes payments, refunds and adjustments. Admin and assigned branch managers can record confirmed cash or bank-transfer payments using POST /api/v1/payments. Send chargeId, amount, method, reference and a stable requestId. Whole VND amounts are supported.
 
 POST /api/v1/payments/{id}/refunds records a refund with amount, reason and a stable requestId. It records a refund performed outside this app. PUT /api/v1/charges/{id} changes description and dueDate. POST /api/v1/charges/{id}/adjustments takes a signed delta and reason. POST /api/v1/charges/{id}/void requires a reason and zero net payments. Charge mutations require the current revision. Payments and refunds retain their history. Parents and students can read only their own linked charges. Charges are created manually in this version; automatic billing, a payment gateway and bank reconciliation are pending.
+
+## PostgreSQL setup and SQLite migration
+
+The application database name is student_center. On the selected PostgreSQL server, create it using your provider dashboard or an account allowed to create databases. Configure the API's local .env with the connection string supplied by that server. URL-encode special characters in credentials and retain any SSL parameters required by the provider.
+
+```dotenv
+DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/student_center
+```
+
+From the API repository:
+
+```powershell
+npm ci
+npm run db:create
+npm run db:import -- ./data/database.sqlite
+yarn dev
+```
+
+db:create connects to the server's postgres maintenance database, creates the application database if missing, and requires CREATE DATABASE permission. Use the provider dashboard instead when that permission is unavailable. The import must run before first startup on an empty target. It copies the existing records, files and hashed sessions, keeps the SQLite source intact and refuses to overwrite existing application data.
+
+Alternatively, set SQLITE_IMPORT_FILE=./data/database.sqlite before the first API startup. The file is read only when PostgreSQL has no application data. A fresh database without an import source uses the existing development or production initialization policy. Production initialization requires NODE_ENV=production and ADMIN_PASSWORD.
+
+A configured PostgreSQL connection failure is surfaced as an error; it does not switch storage engines. Without DATABASE_URL, legacy SQLite configuration remains available. Frontend and mobile clients use the same HTTP contracts.
+
+Transactions use a dedicated pooled client throughout BEGIN, SELECT FOR UPDATE, UPDATE and COMMIT. The app buffers its success response until commit completes. Large request bodies are read before acquiring the database lock. Driver references: [transactions](https://node-postgres.com/features/transactions) and [connection strings](https://node-postgres.com/features/connecting).
+
+## PostgreSQL verification
+
+Use a dedicated test database. Set TEST_DATABASE_URL in a local .env.test file, then run:
+
+```powershell
+npm run test:postgres
+```
+
+HTTP tests run against PostgreSQL in isolated temporary schemas and remove those schemas afterward. Additional tests cover rollback, concurrent writes from two API instances, shared login/logout sessions, SQLite import and refusal to overwrite data. npm test retains SQLite-backed compatibility tests and skips PostgreSQL-only cases when TEST_DATABASE_URL is absent.
+
+## Enrollment preservation and withdrawal
+
+Parents submit POST /api/v1/enrollment-requests with studentId, enrollmentIds (1–20), type (pause or withdraw), effectiveDate, reason, and resumeDate for a study break. Multiple class selections create separate requests so each branch manager can decide within their own scope. GET lists only a manager's assigned branches or a family's linked students.
+
+POST /api/v1/enrollment-requests/{id}/decision accepts status approved or rejected. Approval requires a feePlan and, for pause requests, a returnPlan. Managers can adjust effectiveDate and resumeDate before approving; original requested dates are retained. Rejection requires a reason. The requesting parent can POST /api/v1/enrollment-requests/{id}/withdraw while pending.
+
+Dates use Asia/Bangkok, effective from the start of the selected day. The return date is the first day back. Study breaks retain a class seat; withdrawals free the seat from the effective date. Enrollment history is retained and GET /api/v1/enrollments exposes the derived status active, paused, withdrawn or archived. New enrollments carry joinedAt; legacy records retain their prior date behavior.
+
+Participation checks apply to session visibility, attendance drafts, homework submission, quiz access and makeup selection. Existing finalized attendance, submission versions and financial records remain stored. Active quiz attempts are ended using saved answers when enrollment becomes inactive. Affected pending makeup bookings and session leave requests are cancelled on approval. Returning access follows the approved dates without a scheduled status rewrite.
+
+Fee arrangements are recorded as part of the approval. Actual tuition adjustments and refunds must be recorded separately through Tuition & payments under the center's policy. An enrollment request does not alter the tuition ledger automatically.
+
+## Project control documents
+
+[PRD](PRD.md) · [Architecture](ARCHITECTURE.md) · [Design](DESIGN.md) · [Rules](RULES.md) · [Tasks](TASKS.md) · [Progress](PROGRESS.md). Requirements and implementation status are tracked separately; update the affected documents after each work batch.
