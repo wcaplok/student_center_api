@@ -15,7 +15,8 @@
     "test:postgres": "node --env-file-if-exists=.env.test scripts/test-postgres.mjs",
     "db:backup": "node --env-file-if-exists=.env scripts/backup.mjs backup",
     "db:restore": "node scripts/backup.mjs restore",
-    "test:load": "node scripts/load-smoke.mjs"
+    "test:load": "node scripts/load-smoke.mjs",
+    "test:load:postgres": "node scripts/load-postgres.mjs"
   },
   "dependencies": {
     "pg": "8.23.1"

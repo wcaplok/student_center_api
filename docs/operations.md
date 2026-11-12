@@ -20,3 +20,5 @@ The script creates a temporary SQLite database, starts a local ephemeral-port AP
 2026-11-12 evidence: 500 requests, concurrency 20, 0 failures, 0.319 seconds, 1566.36 requests/sec, p50 11.1 ms, p95 23.58 ms, p99 33.17 ms. This is a short same-process SQLite read smoke with 8 students, excluding login/warmup. It does not measure PostgreSQL throughput, concurrent writes/uploads/quizzes, realistic data volume, network latency or sustained capacity. No performance SLA is inferred and no timing threshold is enforced.
 
 Regression evidence: isolated PostgreSQL 18 run 62/62 passed. After adding a SQLite closed-handle check, default suite 58 passed / 5 PostgreSQL-only skipped (63 total). Probes are tested for failure/recovery, origin denial, log redaction and request ID uniqueness. The PostgreSQL QA service was stopped and its test cluster removed. Next: representative PostgreSQL workloads, production monitoring/alert delivery and deployment HTTPS acceptance.
+
+For an isolated PostgreSQL mixed-read/write baseline, see [PostgreSQL load rehearsal](postgres-load.md).

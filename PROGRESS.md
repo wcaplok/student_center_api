@@ -94,3 +94,9 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] Isolated local SQLite authenticated read-load script: 500 requests / 20 workers / 0 errors, p95 23.58 ms; synthetic 8-student fixture only, not production capacity.
 - [x] Regression: PostgreSQL 62/62 passed; final SQLite suite 58 passed / 5 skipped, including closed-storage readiness. Details: API docs/operations.md.
 - [ ] Deployment dashboards/alerts/HTTPS and representative PostgreSQL sustained mixed-load tests remain pending; this stage adds backend operations tooling, not mobile UI.
+
+## OPS-LOAD-PG-01 — 2026-11-12
+- [x] Added npm run test:load:postgres: always creates/stops/removes its own local temporary PostgreSQL cluster; never accepts a live connection URL or HTTP target.
+- [x] Two API instances, 2000 students, 500 mixed requests / 20 workers: 0 unexpected errors, 100 acknowledged creates preserved after reopening storage; duplicate race 1 success / 9 conflicts.
+- [x] 72.10 requests/sec, p95 372.12 ms in this single local sample. Scope/denied-write assertions retain existing Admin/Teacher/Student policy. Default regression: 58 pass / 5 PostgreSQL-only skipped.
+- [ ] Next: plan normalized PostgreSQL persistence around the current single-snapshot lock, add workflow-specific concurrent fee/attendance/quiz workloads; sustained load and production monitoring remain pending. Evidence/limits: API docs/postgres-load.md.
