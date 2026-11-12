@@ -11,4 +11,15 @@ Backups contain private student/account data and password hashes. Restrict files
 
 Recovery rehearsal: restore to a new SQLite path, validate counts/permissions/business records, then stop the API before switching DATA_FILE to the recovered copy. For PostgreSQL, import the recovered SQLite into a separate empty database with the existing db:import command, validate it, and only then switch deployment configuration. Never import over live data. Keep the original database and configuration for rollback. No production switch was performed.
 
-Evidence: temporary SQLite round-trip preserved the seeded admin and revoked restored sessions; a second restore into the same target was rejected. Temporary files were removed. PostgreSQL export and end-to-end restore to a PostgreSQL server were not exercised in this batch. Production backup/restore, encryption, retention, health monitoring and load testing remain open.
+Evidence: temporary SQLite round-trip preserved the seeded admin and revoked restored sessions; a second restore into the same target was rejected. Temporary files were removed. The initial batch covered SQLite; the subsequent PostgreSQL rehearsal is recorded below. Production backup/restore, encryption, retention, health monitoring and load testing remain open.
+
+## OPS-BACKUP-02 — PostgreSQL recovery rehearsal (2026-11-12)
+Automated regression coverage is in tests/backup.test.mjs. The SQLite test runs with npm test. The PostgreSQL recovery test requires explicit RECOVERY_TEST_DATABASE_URL pointing to a disposable QA server whose role can CREATE DATABASE. It creates two randomly named databases, exports public.app_state from the source, restores a new SQLite file, imports into the second empty PostgreSQL database, compares the complete synthetic payload, verifies sessions are cleared, rejects a second import and confirms the source is unchanged. Test-owned databases and temporary files are removed afterward.
+
+Example (PowerShell, disposable server only):
+
+    $env:RECOVERY_TEST_DATABASE_URL='postgresql://QA_USER@127.0.0.1:QA_PORT/postgres'
+    node --test tests/backup.test.mjs
+    Remove-Item Env:RECOVERY_TEST_DATABASE_URL
+
+Verified on an isolated local PostgreSQL 18 cluster: 61/61 tests passed with TEST_DATABASE_URL and RECOVERY_TEST_DATABASE_URL set. Default SQLite run: 56 passed, 5 PostgreSQL tests skipped. Recovery fixtures cover account hashes, student records, synthetic billing/submission payload and session removal; they are not a production-data restore or a full post-restore UI acceptance run. The QA cluster was stopped and removed. External-server credentials are still unavailable. Production rehearsal, encryption/retention, monitoring and load testing remain open.

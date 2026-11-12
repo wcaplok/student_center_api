@@ -83,3 +83,8 @@ Chưa phải nghiệm thu production hay toàn bộ nghiệp vụ bằng browser
 
 ## OPS-BACKUP-01 — 2026-11-12
 Added db:backup and db:restore CLI in API, with operational guide docs/backup-restore.md. Verified SQLite synthetic round-trip, retained account count, cleared sessions and rejected existing target; test files cleaned. No real .env/data modified. PostgreSQL logical export is implemented but not exercised in this batch; this is not production recovery approval. No web code changed. Automatic stage commit/push follows the user instruction; see git log/origin/main for the latest revision.
+
+## OPS-BACKUP-02 — 2026-11-12
+- Completed: automated SQLite and isolated PostgreSQL backup/restore regression tests, full synthetic payload comparison, source preservation, session removal and overwrite rejection.
+- Verification: PostgreSQL 61/61 passed; SQLite 56 passed / 5 PostgreSQL-only skipped. Temporary PostgreSQL 18 cluster stopped and removed; no user .env or live database changed.
+- Next: production configuration and recovery acceptance on the intended external server once connection details exist; backup encryption/retention, monitoring and load testing remain pending.

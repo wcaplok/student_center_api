@@ -83,3 +83,8 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Backup CLI and restore to a new SQLite file, no overwrite, validate snapshot, revoke sessions.
 - [x] Synthetic SQLite round-trip and overwrite rejection verified; temporary files removed.
 - [ ] PostgreSQL export/restore rehearsal, encrypted backup storage, retention/scheduling and deployment recovery drill remain pending.
+
+## OPS-BACKUP-02 — 2026-11-12
+- Completed: automated SQLite and isolated PostgreSQL backup/restore regression tests, full synthetic payload comparison, source preservation, session removal and overwrite rejection.
+- Verification: PostgreSQL 61/61 passed; SQLite 56 passed / 5 PostgreSQL-only skipped. Temporary PostgreSQL 18 cluster stopped and removed; no user .env or live database changed.
+- Next: production configuration and recovery acceptance on the intended external server once connection details exist; backup encryption/retention, monitoring and load testing remain pending.
