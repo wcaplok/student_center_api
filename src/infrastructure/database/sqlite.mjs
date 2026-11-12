@@ -25,6 +25,7 @@ export function openDatabase(file, { production = false, adminPassword, legacyFi
     }
     let state = JSON.parse(current.payload);
     return {
+      check() { if (!read.get()) throw new Error('Application data is unavailable'); },
       get state() { return state; },
       run: work => work(),
       save() {

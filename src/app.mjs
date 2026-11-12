@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { handleReports } from './modules/reports/reports.mjs';
 import { createServer } from 'node:http';
 import { openDatabase } from './infrastructure/database/sqlite.mjs';
@@ -17,12 +18,20 @@ import { handleQuestionBank } from './modules/study/question-bank.mjs';
 import { handleQuizzes, expireQuizAttempts } from './modules/study/quizzes.mjs';
 import { ApiError, fail, readBody, apiResult } from './shared/http.mjs';
 
-export function createApplication({ database, dataFile, legacyFile, production = false, adminPassword, allowedOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173'] } = {}) {
+export function createApplication({ requestLogger, database, dataFile, legacyFile, production = false, adminPassword, allowedOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173'] } = {}) {
   const db = database ?? openDatabase(dataFile, { production, adminPassword, legacyFile });
   const auth = createAuth(db);
   const { authorize } = auth;
 
   const server = createServer(async (req, res) => {
+    const requestId = randomUUID();
+    const started = performance.now();
+    res.setHeader('X-Request-Id', requestId);
+    res.once('finish', () => {
+      // Exclude URLs, identities, headers and bodies from telemetry.
+      try { requestLogger?.({ event: 'http_request', requestId, status: res.statusCode, durationMs: Math.round((performance.now() - started) * 100) / 100 }); }
+      catch { /* A log sink must not break the request. */ }
+    });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     try {
@@ -34,20 +43,23 @@ export function createApplication({ database, dataFile, legacyFile, production =
             : requestPath === '/api/auth/avatar' || /^\/api\/users(?:\/|$)/.test(requestPath) ? 190000 : 64 * 1024;
         req.parsedBody = await readBody(req, limit);
       }
-      const result = await db.run(async () => {
-        const origin = req.headers.origin;
-        if (origin) {
-          if (!allowedOrigins.includes(origin)) fail(403, 'Origin is not allowed');
-          res.setHeader('Access-Control-Allow-Origin', origin);
-          res.setHeader('Vary', 'Origin');
-          res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-          res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-        }
-        if (req.method === 'OPTIONS') return { status: 204 };
-        const url = new URL(req.url, 'http://localhost');
-        const path = url.pathname;
-        const method = req.method;
-        if (path === '/api/health' && method === 'GET') return apiResult({ status: 'ok' });
+      const origin = req.headers.origin;
+      if (origin) {
+        if (!allowedOrigins.includes(origin)) fail(403, 'Origin is not allowed');
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Expose-Headers', 'X-Request-Id');
+      }
+      const url = new URL(req.url, 'http://localhost');
+      const path = url.pathname;
+      const method = req.method;
+      let result;
+      if (method === 'OPTIONS') result = { status: 204 };
+      else if (path === '/api/health/live' && method === 'GET') result = apiResult({ status: 'ok' });
+      else result = await db.run(async () => {
+        if (path === '/api/health' && method === 'GET') { db.check?.(); return apiResult({ status: 'ok' }); }
         if (path.startsWith('/api/auth/')) return auth.handleAuth({ req, path, method });
 
         const user = authorize(req);
@@ -115,10 +127,11 @@ export function createApplication({ database, dataFile, legacyFile, production =
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ code: 200, ...result }));
     } catch (error) {
-      const status = error instanceof ApiError ? error.status : 500;
+      const readinessFailure = !(error instanceof ApiError) && req.method === 'GET' && req.url.split('?')[0] === '/api/health';
+      const status = error instanceof ApiError ? error.status : readinessFailure ? 503 : 500;
       if (status === 500) console.error('API request failed:', error.code ?? error.message);
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ code: status, data: null, message: status === 500 ? 'Internal server error' : error.message }));
+      res.end(JSON.stringify({ code: status, data: null, message: status === 500 ? 'Internal server error' : readinessFailure ? 'Service unavailable' : error.message }));
     }
   });
   server.requestTimeout = 120000;

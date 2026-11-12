@@ -26,6 +26,7 @@ if (process.env.DATABASE_URL) {
 }
 const server = createApplication({
   database,
+  ...(process.env.REQUEST_LOG === '1' ? { requestLogger: entry => console.log(JSON.stringify(entry)) } : {}),
   ...(process.env.ALLOWED_ORIGINS ? { allowedOrigins: process.env.ALLOWED_ORIGINS.split(',').map(value => value.trim()).filter(Boolean) } : {}),
 });
 server.listen(Number(process.env.PORT) || 3000, process.env.HOST || '127.0.0.1', () => {

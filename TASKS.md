@@ -88,3 +88,9 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - Completed: automated SQLite and isolated PostgreSQL backup/restore regression tests, full synthetic payload comparison, source preservation, session removal and overwrite rejection.
 - Verification: PostgreSQL 61/61 passed; SQLite 56 passed / 5 PostgreSQL-only skipped. Temporary PostgreSQL 18 cluster stopped and removed; no user .env or live database changed.
 - Next: production configuration and recovery acceptance on the intended external server once connection details exist; backup encryption/retention, monitoring and load testing remain pending.
+
+## OPS-MONITOR-01 — 2026-11-12
+- [x] Independent liveness, database readiness with sanitized 503, generated request IDs and optional metadata-only JSON request logging.
+- [x] Isolated local SQLite authenticated read-load script: 500 requests / 20 workers / 0 errors, p95 23.58 ms; synthetic 8-student fixture only, not production capacity.
+- [x] Regression: PostgreSQL 62/62 passed; final SQLite suite 58 passed / 5 skipped, including closed-storage readiness. Details: API docs/operations.md.
+- [ ] Deployment dashboards/alerts/HTTPS and representative PostgreSQL sustained mixed-load tests remain pending; this stage adds backend operations tooling, not mobile UI.
