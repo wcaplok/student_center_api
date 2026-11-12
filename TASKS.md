@@ -70,5 +70,11 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Luồng xuyên module theo 6 vai trò: attendance, payment/adjust/refund, homework grading, reports, notifications, restart và thu hồi quyền parent.
 - [x] PostgreSQL thử riêng 59/59 pass; SQLite 55 pass +4 skip; frontend typecheck/build đạt.
 - [x] Sửa lỗi Reports che lỗi tải options và Refresh không tải lại options.
-- [ ] QA-02: Kiểm tra browser theo vai trò/kích thước màn hình và lỗi mạng có kiểm soát. Không gộp với bằng chứng HTTP này.
+- [x] QA-02: Đã kiểm tra browser sáu vai trò cho menu/reports, inbox read-state; viewport 390×844 và lỗi options 503/phục hồi. Phạm vi và giới hạn trong tài liệu QA-02.
 - [ ] OPS-01: Backup/restore, tải, HTTPS và nghiệm thu trên môi trường triển khai thật vẫn chưa có bằng chứng.
+
+## QA-02 — Browser acceptance 2026-11-12
+- [x] Sáu vai trò đăng nhập/đăng xuất trên UI, kiểm tra Reports theo scope và tài chính theo quyền.
+- [x] Parent mark-all-read không đổi badge của Student; Teacher truy cập trực tiếp finance bị chặn.
+- [x] Reports 390×844 không tràn ngang document; thử 503 options và Refresh phục hồi.
+- [ ] QA-03: Browser toàn bộ CRUD, upload/camera, quiz mất mạng, nhiều thiết bị và kiểm thử tải; không gộp với smoke QA-02.

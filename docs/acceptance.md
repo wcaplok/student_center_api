@@ -37,3 +37,6 @@ Reports previously shared one error state between options loading and data loadi
 - Bundle-size warning remains in BUILD-02.
 - Zalo/push and real online payment remain unconnected; passing API tests is not evidence of provider delivery.
 - Do not use synthetic amounts or this matrix as a production financial reconciliation.
+
+## QA-02 follow-up
+Browser smoke checks for six roles, mobile-width reports and report-options failure/recovery were completed on 2026-11-12. Evidence is documented in the Admin repository at docs/acceptance-browser.md. This completes that narrow browser baseline, not all browser/device or production checks listed above.

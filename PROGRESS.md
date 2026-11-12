@@ -75,3 +75,8 @@ Người dùng yêu cầu push hai repo. Remote main khớp HEAD trước commit
 
 ## Cập nhật QA-01 và quy tắc GitHub — 2026-11-12
 Người dùng yêu cầu tự commit/push sau mỗi giai đoạn từ nay. Đã lưu chỉ dẫn vào RULES.md. Đợt này phát hành phần QA-01 còn chờ: acceptance HTTP 6 vai trò, sửa tải lại/error bộ lọc Reports và tài liệu. Bằng chứng trước push: PostgreSQL QA 59/59 pass, SQLite 55 pass +4 skip, Admin typecheck/build đạt; không có thay đổi nghiệp vụ mới cần chạy lại toàn bộ. Xem git log/origin/main cho commit phát hành; ghi chú chưa push ở mục trước là lịch sử.
+
+## QA-02 — 2026-11-12
+Đã smoke-test trực tiếp browser với cả sáu vai trò trên fixture hai cơ sở: Admin thấy debt 600đ/3 charges, Manager chỉ branch A 300đ/2 charges, Parent/Student 200đ/1 charge. Chuyên cần Manager/Teacher/Assistant chỉ 2 entries, Parent/Student 1 entry. Teacher thấy homework published 8/10 và bị Access denied khi mở /finance; Assistant không có tài chính. Parent đọc tất cả 5 tin làm badge về 0 nhưng Student vẫn 5 unread.
+Reports viewport 390×844 có documentWidth=viewportWidth=390. Đã chèn lỗi options API 503 chỉ trong process QA: lỗi bộ lọc vẫn hiển thị cùng dữ liệu báo cáo; sau khôi phục + Refresh, lỗi biến mất và lựa chọn tài chính trở lại. Screenshot/tài liệu tại docs/acceptance-browser.md trong Admin. Không sửa mã sản phẩm, không chạy lại test/build chỉ vì tài liệu; bằng chứng tự động gần nhất QA-01 PostgreSQL 59/59, SQLite 55+4 skip và frontend typecheck/build đạt.
+Chưa phải nghiệm thu production hay toàn bộ nghiệp vụ bằng browser. QA-03 và OPS-01 còn mở. Không đổi .env/data thật hoặc gửi qua provider ngoài. Theo quy tắc người dùng, đợt QA-02 sẽ tự commit/push; xem git log/origin/main cho mốc đồng bộ mới nhất.
