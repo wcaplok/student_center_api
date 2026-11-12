@@ -173,3 +173,5 @@ PostgreSQL storage v2 migration and compatibility: [student normalization guide]
 SQL student pagination, scope and storage v3 upgrade: [guide](docs/postgres-student-queries.md).
 
 Account/session table migration and storage v4 recovery: [identity guide](docs/postgres-identity.md).
+
+Local PostgreSQL start/stop, auto-start with dev, and cutover recovery: [guide](docs/local-postgres.md).

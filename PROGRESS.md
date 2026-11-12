@@ -122,3 +122,11 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] PostgreSQL 74/74 including nested invalid-identity cases, six-role acceptance, migrated-token cross-instance password/logout revocation and backup/restore. SQLite default 58 passed / 13 PostgreSQL-only skipped.
 - [x] Mixed load 2000 students / 500 requests / 20 workers: 0 unexpected failures, all 100 creates retained, race 1 success / 9 conflicts; local p95 307.55 ms / 87.99 req/sec, no performance improvement or production SLA claimed.
 - [ ] Next: indexed session/account lookup on appropriate read paths to avoid hydrating all identities; then further domain repositories and transaction-boundary redesign. Global lock and center snapshot remain. Production migration/acceptance pending. Guide: API docs/postgres-identity.md.
+
+## LOCAL-PG-CUTOVER-01 — 2026-11-12
+- User explicitly selected a separate PostgreSQL instance on this machine, superseding the earlier external-server choice.
+- Provisioned loopback-only PostgreSQL 18 on port 55432 and student_center database with a non-superuser application role; generated credentials/config/data stay private and ignored.
+- Stopped the old SQLite API, took a new backup, verified restore, imported into the empty target and compared the full portable payload before switching .env. Original SQLite and previous .env retained privately.
+- Added local start/stop/status and ensure before npm/yarn dev/start. No Windows service or login task; normal API startup starts the private cluster when selected. Existing port-5432 service is unchanged.
+- This is an actual authorized local data migration, not a QA-only rehearsal or production/external-server deployment. Operational guide: API docs/local-postgres.md. Final runtime verification is recorded in PROGRESS.
+- Final local runtime verification: database stop/auto-start and persistent state/export comparison passed; live API health, administrator login, scoped student reads and PostgreSQL-backed logout passed. API and local cluster left running. Default regression passed; private configuration/backups excluded from Git.
