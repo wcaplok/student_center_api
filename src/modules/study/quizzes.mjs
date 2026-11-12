@@ -24,7 +24,7 @@ function finishAttempt(state, attempt, now) {
   attempt.maxScore = attempt.questions.reduce((sum, question) => sum + question.points, 0);
   attempt.submittedAt = new Date(Math.min(now, Date.parse(attempt.endsAt))).toISOString();
   attempt.revision++;
-  notifyFamily(state, attempt.studentId, 'A quiz attempt has been submitted. Results follow the quiz release policy.');
+  notifyFamily(state, attempt.studentId, 'A quiz attempt has been submitted. Results follow the quiz release policy.', [], { type: 'quiz', classId: rows(state, 'quizzes').find(row => row.id === attempt.quizId)?.classId, sourceId: attempt.quizId, key: attempt.id + ':submitted' });
 }
 export function expireQuizAttempts(db, now = Date.now()) {
   const expired = rows(db.state, 'quizAttempts').filter(row => !row.submittedAt && (Date.parse(row.endsAt) <= now ||
@@ -118,7 +118,7 @@ export function handleQuizzes({ db, user, path, method, input, fail, now = Date.
     if (Date.parse(quiz.closesAt) <= now) fail(409, 'Quiz has already closed');
     return save(db, () => {
       quiz.publishedAt = new Date(now).toISOString();
-      announceStudy(state, quiz, `New quiz: ${quiz.title}.`);
+      announceStudy(state, quiz, `New quiz: ${quiz.title}.`, 'quiz');
       return quizView(quiz);
     });
   }

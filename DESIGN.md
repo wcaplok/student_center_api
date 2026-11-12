@@ -24,3 +24,9 @@ Kiểm tra màn nhỏ, bàn phím, nhãn trường, bảng trống, mạng lỗi
 
 ## FEE-01
 Finance giữ sổ phí gốc, thêm modal Billing plans & generation với các tab biểu phí, sinh khoản phải thu và lịch sử. Preview hiển thị chính sách, đơn giá, eligibility/số buổi, miễn giảm, lý do và tổng. Sửa miễn giảm làm vô hiệu Confirm cho tới Recalculate preview và rà soát lại. Hiển thị tách charge/waiver, lỗi stale preview cần xem lại; không báo đã thanh toán khi chỉ tạo khoản phải thu.
+
+## Trung tâm thông báo — 2026-11-12
+Giữ tab Notifications hiện có trong Leave & makeup; tái sử dụng Ant Design Table/Tabs/Checkbox/Modal. Inbox giữ message và mark read, thêm loại/chưa đọc/mark all; badge luôn phản ánh dữ liệu đã tải. Preferences và policy hiển thị cảnh báo rõ Zalo/push chưa kết nối. Policy có reason bắt buộc và history. Log có trạng thái bằng chữ, lý do, scope và bộ lọc; Re-check thông báo kết quả thực tế, không dùng toast thành công cho blocked/suppressed. Delivered nghĩa là lưu inbox, không phải đọc hoặc đã gửi Zalo. Giữ theme và tiếng Anh hiện hữu.
+
+## Reports
+Tái sử dụng bảng và Statistic cùng theme hiện hữu; form Apply/Clear và giải thích chỉ số ngay trên dữ liệu. Tài chính chỉ hiện tab khi API cho phép, backend vẫn chặn vai trò không phù hợp. Điểm chưa công bố có nhãn Awaiting publication; chỉ số không có mẫu số hiển thị dấu gạch. Empty/loading/error thể hiện rõ, không giữ bảng cũ khi truy vấn mới lỗi.

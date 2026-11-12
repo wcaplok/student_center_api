@@ -42,7 +42,7 @@ export function reconcileBookings(state, sessionId) {
       booking.status = 'cancelled';
       booking.cancelReason = 'Original attendance no longer qualifies for makeup';
     }
-    if (before !== booking.status) notifyFamily(state, booking.studentId, `Makeup attendance updated: ${booking.status}.`);
+    if (before !== booking.status) notifyFamily(state, booking.studentId, `Makeup attendance updated: ${booking.status}.`, [], { type: 'makeup', classId: sessionById(state, booking.sourceSessionId)?.classId, sourceId: booking.id, key: [booking.id, booking.status, ...rows(state, 'attendance').filter(row => [booking.sourceSessionId, booking.targetSessionId].includes(row.sessionId)).map(row => row.sessionId + ':' + row.version).sort()].join(':') });
   }
 }
 
@@ -74,7 +74,7 @@ export function handleWorkflow({ db, user, path, method, input, query, fail }) {
     return save(db, () => {
       state.center = { ...state.center, leaveRequests: [...rows(state, 'leaveRequests'), row] };
       notifyFamily(state, row.studentId, 'A leave request has been submitted.', state.users.filter(account =>
-        account.status === 'active' && ['admin', 'manager', 'teacher'].includes(account.role) && canManage(account, session, state)).map(account => account.id));
+        account.status === 'active' && ['admin', 'manager', 'teacher'].includes(account.role) && canManage(account, session, state)).map(account => account.id), { type: 'leave', classId: session.classId, sourceId: row.id, key: row.id + ':submitted' });
       return enrich(row);
     });
   }
@@ -96,7 +96,7 @@ export function handleWorkflow({ db, user, path, method, input, query, fail }) {
     const reason = status === 'rejected' ? validReason(input.reason) : '';
     return save(db, () => {
       Object.assign(row, { status, decisionReason: reason, decidedBy: user.id, decidedAt: new Date().toISOString() });
-      notifyFamily(state, row.studentId, `Leave request ${status}.`);
+      notifyFamily(state, row.studentId, `Leave request ${status}.`, [], { type: 'leave', classId: findSession(row.sessionId)?.classId, sourceId: row.id, key: row.id + ':' + status });
       return enrich(row);
     });
   }
@@ -145,7 +145,7 @@ export function handleWorkflow({ db, user, path, method, input, query, fail }) {
     return save(db, () => {
       state.center = { ...state.center, makeupBookings: [...rows(state, 'makeupBookings'), row] };
       const teacherId = groupFor(state, findSession(row.targetSessionId))?.teacherId;
-      notifyFamily(state, row.studentId, 'Makeup session booked.', teacherId ? [teacherId] : []);
+      notifyFamily(state, row.studentId, 'Makeup session booked.', teacherId ? [teacherId] : [], { type: 'makeup', classId: findSession(row.targetSessionId)?.classId, sourceId: row.id, key: row.id + ':booked' });
       return enrich(row);
     });
   }
@@ -160,7 +160,7 @@ export function handleWorkflow({ db, user, path, method, input, query, fail }) {
     return save(db, () => {
       row.status = 'cancelled'; row.cancelledAt = new Date().toISOString(); row.cancelledBy = user.id;
       const teacherId = groupFor(state, target)?.teacherId;
-      notifyFamily(state, row.studentId, 'Makeup booking cancelled.', teacherId ? [teacherId] : []);
+      notifyFamily(state, row.studentId, 'Makeup booking cancelled.', teacherId ? [teacherId] : [], { type: 'makeup', classId: target.classId, sourceId: row.id, key: row.id + ':cancelled' });
       return enrich(row);
     });
   }

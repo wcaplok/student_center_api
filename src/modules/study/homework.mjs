@@ -77,7 +77,7 @@ export function handleHomework({ db, user, path, method, input, fail }) {
     if (Date.parse(row.dueAt) <= Date.now()) fail(409, 'The assignment deadline has passed');
     return save(db, () => {
       row.publishedAt = new Date().toISOString();
-      announceStudy(state, row, `New assignment: ${row.title}.`);
+      announceStudy(state, row, `New assignment: ${row.title}.`, 'homework');
       return assignmentView(row);
     });
   }
@@ -129,7 +129,7 @@ export function handleHomework({ db, user, path, method, input, fail }) {
         requestId: input.requestId, grade: null, gradeRevision: 0 });
       root.revision++;
       root.draft = null;
-      notifyFamily(state, root.studentId, `Assignment submitted: ${assignment.title}.`);
+      notifyFamily(state, root.studentId, `Assignment submitted: ${assignment.title}.`, [], { type: 'homework', classId: assignment.classId, sourceId: assignment.id, key: root.versions.at(-1).id + ':submitted' });
       return submissionView(root);
     });
   }
@@ -158,7 +158,7 @@ export function handleHomework({ db, user, path, method, input, fail }) {
         publishedAt: input.publish ? new Date().toISOString() : null };
       if (input.publish) version.publishedGrade = version.grade;
       version.gradeRevision++;
-      if (input.publish) notifyFamily(state, root.studentId, `Assignment result published: ${assignment.title}.`);
+      if (input.publish) notifyFamily(state, root.studentId, `Assignment result published: ${assignment.title}.`, [], { type: 'homework', classId: assignment.classId, sourceId: assignment.id, key: version.id + ':grade:' + version.gradeRevision });
       return submissionView(root);
     });
   }

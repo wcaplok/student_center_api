@@ -141,8 +141,8 @@ export function handleBilling({ db, user, path, method, input = {}, fail }) {
       requestDigest: digest({ ...params, fingerprint: input.fingerprint }), createdBy: user.id, createdAt,
       chargeIds: charges.map(row => row.id) };
     state.center = { ...state.center, charges: [...rows(state, 'charges'), ...charges], billingRuns: [...rows(state, 'billingRuns'), run] };
-    for (const charge of charges) notifyFamily(state, charge.studentId, 'A new tuition charge is available.');
-    for (const item of resultItems.filter(row => row.status === 'waived')) notifyFamily(state, item.studentId, 'Tuition for ' + periodStart + ' – ' + periodEnd + ' was fully waived.');
+    for (const charge of charges) notifyFamily(state, charge.studentId, 'A new tuition charge is available.', [], { type: 'finance', classId: charge.classId, sourceId: charge.id, key: charge.id + ':created' });
+    for (const item of resultItems.filter(row => row.status === 'waived')) notifyFamily(state, item.studentId, 'Tuition for ' + periodStart + ' – ' + periodEnd + ' was fully waived.', [], { type: 'finance', classId: plan.classId, sourceId: runId, key: runId + ':waived' });
     return structuredClone(run);
   });
 }

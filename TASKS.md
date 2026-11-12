@@ -17,10 +17,10 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 | REL-01 | Một phần / API + Admin | PostgreSQL/lifecycle và tài liệu đã push trước; QUIZ-01/FEE-01/BUILD-01 còn local. Review, commit/push khi được yêu cầu và smoke môi trường triển khai |
 | QUIZ-01 | Đã làm / API + Admin | Ngân hàng câu hỏi: CRUD, môn/chủ đề/độ khó, scope, chọn vào đề; sửa câu gốc không thay đề/lượt đã công bố |
 | FEE-01 | Đã làm MVP / API + Admin | Thống nhất chu kỳ, đơn giá, miễn giảm và bảo lưu; sinh phí có preview, xác nhận, chống tạo trùng và lịch sử điều chỉnh |
-| NOTIFY-01 | Chưa làm / API + Admin | Cấu hình người nhận/kênh; retry/dedupe và nhật ký gửi; Zalo/push cần thông tin tích hợp, nội dung/mẫu và điều kiện gửi trước kiểm chứng thật |
+| NOTIFY-01 | Đã làm lõi/web; provider chờ / API + Admin | Cấu hình người nhận/kênh; retry/dedupe và nhật ký gửi; Zalo/push cần thông tin tích hợp, nội dung/mẫu và điều kiện gửi trước kiểm chứng thật |
 | MOBILE-01 | Chưa làm / mobile + API | Chọn stack, tạo client riêng cho teacher/assistant/parent/student; đăng nhập, scope, lịch, điểm danh, bài tập/thi và thông báo; không fork nghiệp vụ server |
 | PAY-01 | Chưa làm / API + Admin | Chọn nhà cung cấp; xác minh callback, idempotency, đối soát, hoàn tiền và sandbox end-to-end; không tin ảnh chuyển khoản là đã thanh toán |
-| REPORT-01 | Chưa làm / API + Admin | Chốt chỉ số và scope báo cáo chuyên cần/kết quả/công nợ; đối chiếu báo cáo với ledger và lịch sử |
+| REPORT-01 | Đã làm MVP / API + Admin | Chốt chỉ số và scope báo cáo chuyên cần/kết quả/công nợ; đối chiếu báo cáo với ledger và lịch sử |
 | OPS-01 | Chưa làm / cả hai | HTTPS, config/secrets, backup + restore thực nghiệm, log/giám sát, kiểm thử tải và checklist phát hành |
 
 ## Quy trình đóng task
@@ -49,3 +49,19 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Cập nhật imports và scripts; yarn dev/npm run dev giữ tên, .env/data không di chuyển.
 - [x] SQLite 44 pass +4 PG-only skip; PostgreSQL QA 48/48 pass; db:create, db:import và test:postgres qua scripts mới đạt.
 - [x] Test entrypoint từ cwd khác xác nhận vị trí DATA_FILE và health; syntax/local imports 43 file đạt. Không có thay đổi sản phẩm FE trong đợt này.
+
+## NOTIFY-01 — Hoàn thành lõi/web 2026-11-12
+- [x] Catalog sự kiện và keys chống trùng từ toàn bộ producer hiện có.
+- [x] Cấu hình trung tâm/cơ sở theo scope, revision và audit; preferences cá nhân.
+- [x] Inbox lọc theo loại/chưa đọc, mark one/all; giữ số chưa đọc trên tab.
+- [x] Delivery history theo scope, bộ lọc và phân trang; phân biệt delivered/suppressed/blocked.
+- [x] Re-check có lý do, phiên bản, requestId, cap 10, không nhân đôi inbox hoặc vượt scope mới.
+- [x] SQLite 51 pass +4 PG-only skip; PostgreSQL QA đủ 55/55 pass; HTTP retry đồng thời/restart và UI policy/history/retry đạt.
+- [ ] NOTIFY-02: Provider Zalo/push thật, liên kết người nhận, mẫu/nội dung, secret management, worker/backoff và kết quả gửi thực tế. Chờ thông tin tích hợp của trung tâm; chưa tuyên bố đã hoàn thành.
+- [ ] NOTIFY-03: Khôi phục kế thừa sau branch override, retention audit/log, và realtime inbox nếu cần; hiện có override đầy đủ, lưu lịch sử và reload thủ công.
+
+## REPORT-01 — Hoàn thành MVP 2026-11-12
+- [x] Báo cáo chuyên cần đã chốt, học tập theo điểm đã công bố và công nợ đối chiếu ledger.
+- [x] Bộ lọc scope/cơ sở/lớp/học sinh/ngày, giữ đúng quyền sáu vai trò; tài chính chặn teacher/assistant.
+- [x] Kiểm thử ngày trung tâm, draft/answer leakage, điều chỉnh/thu/hoàn/void và HTTP scope; xem PROGRESS cho kết quả cuối.
+- [ ] REPORT-02: Bài chưa nộp, tổng kết best quiz, export có quyền, so sánh kỳ và tối ưu dữ liệu lớn khi có yêu cầu cụ thể.

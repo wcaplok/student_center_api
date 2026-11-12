@@ -60,7 +60,7 @@ export function handleAttendance({ db, sessionId, finalize, method, user, input,
   state.center = { ...before, attendance: [...centerRecords(state, 'attendance').filter(row => row.sessionId !== sessionId), record] };
   try {
     reconcileBookings(state, sessionId);
-    if (finalizedAt) for (const entry of entries) notifyFamily(state, entry.studentId, 'Attendance results have been published.');
+    if (finalizedAt) for (const entry of entries) notifyFamily(state, entry.studentId, 'Attendance results have been published.', [], { type: 'attendance', classId: session.classId, sourceId: sessionId, key: sessionId + ':' + version });
     db.save();
   } catch (error) {
     state.center = before;

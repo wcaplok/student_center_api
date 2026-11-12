@@ -149,3 +149,11 @@ Manual charges have no reliable coverage interval: preview flags active manual c
 Runtime code is in `src/`; business handlers are grouped under `src/modules/`, storage under `src/infrastructure/database/`, and common HTTP/state/validation helpers under `src/shared/`. Operational CLIs live in `scripts/`. See [the folder guide](docs/folder-structure.md) for the full tree and ownership rules.
 
 Run from the repository root as before: `npm run dev` / `yarn dev`, `npm start`, `npm test`, `npm run db:create`, `npm run db:import -- ./data/database.sqlite`, `npm run test:postgres`. Direct startup uses `node src/server.mjs`. The root `.env` and data paths remain in place; this source refactor requires no data migration.
+
+## Notification policies and delivery history
+
+The inbox now supports personal preferences, center/branch delivery policies, categorized events, deduplication and scoped delivery audit with manual re-check. See [notification behavior and API](docs/notifications.md). Zalo/push remain not_configured: enabling routing records blocked attempts and never claims an external send. Existing notification array/read endpoints are preserved.
+
+## Reports
+
+Scoped read-only attendance, published learning results and current tuition debt reports are available under /api/v1/reports. See [definitions and API](docs/reports.md) for date semantics, roles and limits.

@@ -18,8 +18,8 @@ export function visibleStudy(user, item, state) {
     rows(state, 'submissions').some(row => row.assignmentId === item.id && children.includes(row.studentId)) ||
     rows(state, 'quizAttempts').some(row => row.quizId === item.id && children.includes(row.studentId));
 }
-export function announceStudy(state, item, message) {
+export function announceStudy(state, item, message, type) {
   for (const enrollment of rows(state, 'enrollments').filter(row => enrollmentActiveOn(row) && row.classId === item.classId)) {
-    notifyFamily(state, enrollment.studentId, message);
+    notifyFamily(state, enrollment.studentId, message, [], { type, classId: item.classId, sourceId: item.id, key: item.id + ':published' });
   }
 }

@@ -60,7 +60,7 @@ export function handleFinance({ db, user, path, method, input, fail }) {
       createdAt: new Date().toISOString(), createdBy: user.id, revision: 0, voidedAt: null };
     return save(db, () => {
       state.center = { ...state.center, charges: [...rows(state, 'charges'), row] };
-      notifyFamily(state, row.studentId, 'A new tuition charge is available.');
+      notifyFamily(state, row.studentId, 'A new tuition charge is available.', [], { type: 'finance', classId: row.classId, sourceId: row.id, key: row.id + ':created' });
       return detail(row);
     });
   }
@@ -87,7 +87,7 @@ export function handleFinance({ db, user, path, method, input, fail }) {
       return save(db, () => {
         state.center.chargeAdjustments = [...rows(state, 'chargeAdjustments'), { id: randomUUID(), chargeId: row.id, delta, reason, recordedBy: user.id, recordedAt: new Date().toISOString() }];
         row.revision++;
-        notifyFamily(state, row.studentId, 'A tuition charge has been adjusted.');
+        notifyFamily(state, row.studentId, 'A tuition charge has been adjusted.', [], { type: 'finance', classId: row.classId, sourceId: row.id, key: row.id + ':adjusted:' + row.revision });
         return detail(row);
       });
     }
@@ -96,7 +96,7 @@ export function handleFinance({ db, user, path, method, input, fail }) {
       if (view(row).paid !== 0) fail(409, 'Refund net payments before voiding');
       return save(db, () => {
         Object.assign(row, { voidedAt: new Date().toISOString(), voidReason: reason, voidedBy: user.id, revision: row.revision + 1 });
-        notifyFamily(state, row.studentId, 'A tuition charge has been voided.');
+        notifyFamily(state, row.studentId, 'A tuition charge has been voided.', [], { type: 'finance', classId: row.classId, sourceId: row.id, key: row.id + ':voided:' + row.revision });
         return detail(row);
       });
     }
@@ -121,7 +121,7 @@ export function handleFinance({ db, user, path, method, input, fail }) {
       state.center.payments = [...rows(state, 'payments'), { id: randomUUID(), chargeId: charge.id, amount: value,
         method: input.method, reference, requestId, recordedBy: user.id, recordedAt: new Date().toISOString() }];
       charge.revision++;
-      notifyFamily(state, charge.studentId, 'A tuition payment has been confirmed.');
+      notifyFamily(state, charge.studentId, 'A tuition payment has been confirmed.', [], { type: 'finance', classId: charge.classId, sourceId: charge.id, key: charge.id + ':payment:' + user.id + ':' + requestId });
       return detail(charge);
     });
   }
@@ -143,7 +143,7 @@ export function handleFinance({ db, user, path, method, input, fail }) {
       state.center.refunds = [...rows(state, 'refunds'), { id: randomUUID(), paymentId: payment.id, amount: value, reason,
         requestId, recordedBy: user.id, recordedAt: new Date().toISOString() }];
       charge.revision++;
-      notifyFamily(state, charge.studentId, 'A tuition refund has been recorded.');
+      notifyFamily(state, charge.studentId, 'A tuition refund has been recorded.', [], { type: 'finance', classId: charge.classId, sourceId: charge.id, key: charge.id + ':refund:' + user.id + ':' + requestId });
       return detail(charge);
     });
   }

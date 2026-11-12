@@ -80,8 +80,8 @@ export function publicUser(user) {
       '/center': user.role === 'admin' ? ['read', 'create', 'edit', 'delete'] : ['read'],
       '/system/user': user.role === 'admin' ? ['read', 'create', 'edit', 'delete'] : [],
     },
-    dynamicRoutesList: isStudent ? ['/my-profile', '/center', '/learning-requests', '/study', ...financeRoutes, '/profile'] : !legacyStaff ? ['/students', '/center', '/learning-requests', '/study', ...financeRoutes, '/profile'] : [
-      '/dashboard', '/students', '/center', '/learning-requests', '/study', ...financeRoutes, '/profile', ...(user.role === 'admin' ? ['/system', '/system/user', '/system/role'] : []),
+    dynamicRoutesList: isStudent ? ['/my-profile', '/center', '/learning-requests', '/study', '/reports', ...financeRoutes, '/profile'] : !legacyStaff ? ['/students', '/center', '/learning-requests', '/study', '/reports', ...financeRoutes, '/profile'] : [
+      '/dashboard', '/students', '/center', '/learning-requests', '/study', '/reports', ...financeRoutes, '/profile', ...(user.role === 'admin' ? ['/system', '/system/user', '/system/role'] : []),
     ],
   };
 }

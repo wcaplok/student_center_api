@@ -25,3 +25,9 @@ Không dùng amount client gửi làm số phải thu khi sinh phí. Không bỏ
 
 ## Tổ chức API — 2026-11-12
 Code chạy đặt trong src; nghiệp vụ trong modules/<domain>, adapter trong infrastructure, hàm nền trong shared, cấu hình đường dẫn trong config. Script vận hành đặt ở scripts; runtime không import CLI. Không đặt state/validation/notification dùng chung trong một workflow khiến domain khác phụ thuộc ngược. Khi đổi entrypoint phải giữ gốc .env/data, cập nhật imports, package scripts, tests và tài liệu. Chỉ tạo wrapper tương thích khi có consumer thực tế cần giữ.
+
+## Quy tắc thông báo — 2026-11-12
+Producer phải truyền loại sự kiện, nguồn, classId và khóa theo phiên bản/chuyển trạng thái; không đưa đáp án chưa công bố vào message. Ghi event/inbox/delivery trong transaction nghiệp vụ, rollback cùng nhau. Kiểm tra lại quyền trước đọc/retry; không tin recipientId/branchId do client đề xuất. Tắt thông báo không hủy khoản phí, điểm danh hay quyết định nghiệp vụ. Không đánh dấu Zalo/push delivered khi chưa có adapter và xác nhận phù hợp. Không tự retry toàn bộ lịch sử khi bật policy. Retry thủ công phải có lý do, revision và idempotency key.
+
+## Quy tắc báo cáo
+Không tạo công thức công nợ khác ledger. Nêu rõ mốc ngày chọn dữ liệu và số dư hiện tại. Không gộp tỷ lệ/điểm các thang khác nhau khi chưa định nghĩa; không lộ draft, đáp án hoặc điểm chưa release trong báo cáo dù UI ẩn cột. Mọi filter phải được kiểm tra scope ở backend; aggregate cũng không được chứa bản ghi ngoài quyền.

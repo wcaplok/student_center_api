@@ -1,3 +1,4 @@
+import { handleReports } from './modules/reports/reports.mjs';
 import { createServer } from 'node:http';
 import { openDatabase } from './infrastructure/database/sqlite.mjs';
 import { studentAccess } from './modules/access/policy.mjs';
@@ -50,6 +51,7 @@ export function createApplication({ database, dataFile, legacyFile, production =
         if (path.startsWith('/api/auth/')) return auth.handleAuth({ req, path, method });
 
         const user = authorize(req);
+        if (path.startsWith('/api/v1/reports/')) return apiResult(handleReports({ db, user, path, method, query: url.searchParams, fail }));
         if (/^\/api\/v1\/enrollment-requests(?:\/|$)/.test(path)) {
           const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
           return apiResult(handleEnrollmentRequests({ db, user: authorize(req), path, method, input, fail }));
@@ -75,7 +77,8 @@ export function createApplication({ database, dataFile, legacyFile, production =
           return apiResult(handleQuizzes({ db, user: authorize(req), path, method, input, fail }));
         }
         if (/^\/api\/v1\/notifications(?:\/|$)/.test(path)) {
-          return apiResult(handleNotifications({ db, user: authorize(req), path, method, fail }));
+          const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
+          return apiResult(handleNotifications({ db, user: authorize(req), path, method, input, query: url.searchParams, fail }));
         }
         if (/^\/api\/v1\/(leave-requests|makeup-options|makeup-absences|makeup-bookings)(?:\/|$)/.test(path)) {
           const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};

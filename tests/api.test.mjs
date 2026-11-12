@@ -442,7 +442,7 @@ test('student can only read their own profile even with forged IDs and role para
   assert.equal((await call('/api/students', { token, method: 'POST', data: newStudent })).status, 403);
   assert.equal((await call(`/api/students/${user.studentId}`, { token, method: 'PUT', data: own.data })).status, 403);
   assert.equal((await call(`/api/students/${user.studentId}`, { token, method: 'DELETE' })).status, 403);
-  const routes = await call('/api/roles/routes?roles=admin', { token }); assert.deepEqual(routes.data, ['/my-profile', '/center', '/learning-requests', '/study', '/finance', '/profile']);
+  const routes = await call('/api/roles/routes?roles=admin', { token }); assert.deepEqual(routes.data, ['/my-profile', '/center', '/learning-requests', '/study', '/reports', '/finance', '/profile']);
   const profileEscalation = await call('/api/auth/profile', { token, method: 'PUT', data: { roles: ['admin'] } }); assert.equal(profileEscalation.status, 404);
 });
 
@@ -526,9 +526,66 @@ test('billing HTTP confirmation survives retries and restart without duplicate c
   assert.equal((await call('/api/v1/charges', { token: student.token })).data.length, 1);
   const charge = await call('/api/v1/charges/' + first.data.chargeIds[0], { token: student.token });
   assert.equal(charge.data.total, 500000); assert.equal(charge.data.billing.planRevision, 1);
+  const report = await call('/api/v1/reports/finance', { token: student.token });
+  assert.equal(report.status, 200, report.message); assert.equal(report.data.summary.balance, 500000);
+  assert.equal((await call('/api/v1/reports/finance', { token: teacher.token })).status, 403);
+  assert.equal((await call('/api/v1/reports/attendance?studentId=forged', { token: student.token })).status, 404);
+  assert.equal((await call('/api/v1/reports/options')).status, 401);
   assert.equal((await call('/api/v1/billing/runs', { token: student.token })).status, 403);
   const runs = await call('/api/v1/billing/runs', { token: admin.token });
   assert.equal(runs.data.length, 1);
   const changedKey = await call('/api/v1/billing/confirm', { token: admin.token, method: 'POST', data: { ...confirmation, requestId: 'different-key' } });
   assert.equal(changedKey.status, 409);
+});
+
+test('notification policy, suppression, retry audit and preferences persist across HTTP restarts without duplicate inbox records', async t => {
+  const { call, login, restart } = await fixture(t);
+  const admin = await login('admin'), teacher = await login('teacher'), student = await login('student');
+  const create = async (resource, data) => {
+    const result = await call('/api/v1/' + resource, { token: admin.token, method: 'POST', data });
+    assert.equal(result.status, 200, result.message); return result.data;
+  };
+  const branch = await create('branches', { name: 'Notify branch', address: 'Test' });
+  const subject = await create('subjects', { name: 'Notify math' });
+  const course = await create('courses', { name: 'Term', subjectId: subject.id, level: '9' });
+  const group = await create('classes', { name: 'Notify class', branchId: branch.id, courseId: course.id, teacherId: teacher.user.id, capacity: 10 });
+  await create('enrollments', { classId: group.id, studentId: student.user.studentId });
+  const global = await call('/api/v1/notifications/settings', { token: admin.token });
+  global.data.events.finance.in_app = false; global.data.events.finance.zalo = true;
+  assert.equal((await call('/api/v1/notifications/settings', { token: student.token })).status, 403);
+  const policy = await call('/api/v1/notifications/settings', { token: admin.token, method: 'PUT', data: {
+    revision: global.data.revision, events: global.data.events, reason: 'Test suppression and unconnected channel',
+  } });
+  assert.equal(policy.status, 200, policy.message);
+  const charge = await create('charges', { classId: group.id, studentId: student.user.studentId, description: 'Notify fee', amount: 100000, dueDate: '2030-01-01' });
+  assert.equal((await call('/api/v1/notifications', { token: student.token })).data.length, 0);
+  assert.equal((await call('/api/v1/charges/' + charge.id, { token: student.token })).data.total, 100000);
+  const blocked = await call('/api/v1/notifications/deliveries?channel=zalo&status=blocked', { token: admin.token });
+  assert.equal(blocked.data.total, 1);
+  const suppressed = await call('/api/v1/notifications/deliveries?channel=in_app&status=suppressed', { token: admin.token });
+  assert.equal(suppressed.data.total, 1);
+  assert.equal((await call('/api/v1/notifications/deliveries', { token: teacher.token })).data.total, 0);
+  const branchSettings = await call('/api/v1/notifications/settings?branchId=' + branch.id, { token: admin.token });
+  branchSettings.data.events.finance.in_app = true;
+  assert.equal((await call('/api/v1/notifications/settings', { token: admin.token, method: 'PUT', data: {
+    ...branchSettings.data, reason: 'Enable branch inbox',
+  } })).status, 200);
+  const delivery = suppressed.data.list[0];
+  const path = '/api/v1/notifications/deliveries/' + delivery.id + '/retry';
+  const data = { revision: delivery.revision, requestId: 'notify-retry-http', reason: 'Reviewed current branch policy' };
+  assert.equal((await call(path, { token: student.token, method: 'POST', data })).status, 404);
+  const retry = () => call(path, { token: admin.token, method: 'POST', data });
+  const [first, duplicate] = await Promise.all([retry(), retry()]);
+  assert.equal(first.status, 200, first.message); assert.equal(duplicate.status, 200, duplicate.message);
+  assert.equal(first.data.attempts.length, 2); assert.equal(duplicate.data.attempts.length, 2);
+  const prefs = await call('/api/v1/notifications/preferences', { token: student.token });
+  prefs.data.events.quiz.in_app = false;
+  assert.equal((await call('/api/v1/notifications/preferences', { token: student.token, method: 'PUT', data: prefs.data })).status, 200);
+  await restart();
+  assert.equal((await retry()).data.attempts.length, 2);
+  assert.equal((await call('/api/v1/notifications', { token: student.token })).data.length, 1);
+  assert.equal((await call('/api/v1/notifications/preferences', { token: student.token })).data.events.quiz.in_app, false);
+  assert.equal((await call('/api/v1/notifications/settings?branchId=' + branch.id, { token: admin.token })).data.history.length, 1);
+  assert.equal((await call('/api/v1/notifications/read-all', { token: student.token, method: 'POST', data: {} })).status, 200);
+  assert.ok((await call('/api/v1/notifications', { token: student.token })).data[0].readAt);
 });

@@ -146,7 +146,7 @@ export function handleCenter({ db, resource, id, method, user, input, fail }) {
       for (const booking of centerRecords(state, 'makeupBookings')) {
         if (booking.status === 'booked' && [booking.targetSessionId, booking.sourceSessionId].includes(id)) {
           booking.status = 'cancelled'; booking.cancelReason = 'Session cancelled';
-          notifyFamily(state, booking.studentId, 'Your makeup session was cancelled. Please choose another available session.');
+          notifyFamily(state, booking.studentId, 'Your makeup session was cancelled. Please choose another available session.', [], { type: 'makeup', classId: centerRecords(state, 'sessions').find(row => row.id === booking.targetSessionId)?.classId, sourceId: booking.id, key: booking.id + ':session-cancelled:' + id });
         }
       }
     }

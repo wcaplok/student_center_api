@@ -65,7 +65,7 @@ export function handleEnrollmentRequests({ db, user, path, method, input, fail }
       for (const row of created) {
         const approvers = state.users.filter(account => account.status === 'active' && ['admin', 'manager'].includes(account.role) &&
           classAccess(account, group(row.enrollmentId), state)).map(account => account.id);
-        notifyFamily(state, row.studentId, `A class ${row.type === 'pause' ? 'preservation' : 'withdrawal'} request was submitted.`, approvers);
+        notifyFamily(state, row.studentId, `A class ${row.type === 'pause' ? 'preservation' : 'withdrawal'} request was submitted.`, approvers, { type: 'enrollment', classId: row.classId, sourceId: row.id, key: row.id + ':submitted' });
       }
       return created.map(view);
     });
@@ -121,13 +121,13 @@ export function handleEnrollmentRequests({ db, user, path, method, input, fail }
             target && Date.parse(target.startsAt) >= effectiveTime(request.effectiveDate) &&
             (request.type === 'withdraw' || Date.parse(target.startsAt) < effectiveTime(request.resumeDate))) {
           Object.assign(booking, { status: 'cancelled', cancelReason: 'Enrollment change approved', cancelledAt: request.decidedAt, cancelledBy: user.id });
-          notifyFamily(state, row.studentId, 'A makeup booking was cancelled following an enrollment change.');
+          notifyFamily(state, row.studentId, 'A makeup booking was cancelled following an enrollment change.', [], { type: 'makeup', classId: row.classId, sourceId: booking.id, key: booking.id + ':enrollment:' + request.id });
         }
       }
     }
     const teacherId = group(request.enrollmentId)?.teacherId;
     notifyFamily(state, request.studentId, `Class ${request.type === 'pause' ? 'preservation' : 'withdrawal'} request ${status}.`,
-      status === 'approved' && teacherId ? [teacherId] : []);
+      status === 'approved' && teacherId ? [teacherId] : [], { type: 'enrollment', classId: request.classId, sourceId: request.id, key: request.id + ':' + status });
     return view(request);
   });
 }
