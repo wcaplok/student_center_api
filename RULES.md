@@ -19,3 +19,9 @@ Cập nhật: 2026-11-10. Đọc cùng AGENTS.md của repo nếu có; file này
 
 ## Cập nhật hồ sơ công việc
 Trước việc mới: đọc PRD → ARCHITECTURE → RULES → TASKS → PROGRESS, cùng DESIGN nếu đổi UI. Sau việc: cập nhật checkbox bằng chứng, ngày kiểm tra, giới hạn, lỗi và bước tiếp theo. Giữ phân biệt đã code / đã kiểm thử / đã triển khai. Đồng bộ mô tả chung giữa hai repo trong cùng đợt thay đổi; không sửa trạng thái kiểm thử nếu chưa chạy.
+
+## Kiểm soát sinh phí
+Không dùng amount client gửi làm số phải thu khi sinh phí. Không bỏ qua fingerprint/review/idempotency hoặc tự tạo lại kỳ đã covered, kể cả sau void. Preview không ghi ledger. Full waiver giữ audit/coverage; thay chính sách không sửa lịch sử. Không tự suy ra khoản thủ công đã trùng hay chưa chỉ từ hạn thu; yêu cầu rà soát sổ phí. Xác minh giao dịch trên database test riêng khi đổi luồng confirm.
+
+## Tổ chức API — 2026-11-12
+Code chạy đặt trong src; nghiệp vụ trong modules/<domain>, adapter trong infrastructure, hàm nền trong shared, cấu hình đường dẫn trong config. Script vận hành đặt ở scripts; runtime không import CLI. Không đặt state/validation/notification dùng chung trong một workflow khiến domain khác phụ thuộc ngược. Khi đổi entrypoint phải giữ gốc .env/data, cập nhật imports, package scripts, tests và tài liệu. Chỉ tạo wrapper tương thích khi có consumer thực tế cần giữ.

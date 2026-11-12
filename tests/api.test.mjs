@@ -1,3 +1,5 @@
+import { initialState } from '../src/infrastructure/database/initial-state.mjs';
+import { hashPassword } from '../src/modules/auth/password.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync, existsSync } from 'node:fs';
@@ -5,11 +7,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { createApplication } from '../app.mjs';
-import { hashPassword, initialState } from '../database.mjs';
-import { openPostgresDatabase } from '../postgres-database.mjs';
+import { createApplication } from '../src/app.mjs';
+import { openPostgresDatabase } from '../src/infrastructure/database/postgres.mjs';
 import pg from 'pg';
-import { centerDate } from '../enrollment-policy.mjs';
+import { centerDate } from '../src/modules/enrollments/policy.mjs';
 
 const postgresFixtures = new Map();
 async function readState(dataFile) {
@@ -113,10 +114,18 @@ test('study HTTP endpoints persist private submissions and quiz answers across A
   const payment = { chargeId: charge.data.id, amount: 300000, method: 'cash', requestId: 'http-payment' };
   assert.equal((await call('/api/v1/payments', { token: admin.token, method: 'POST', data: payment })).data.balance, 700000);
   assert.equal((await call('/api/v1/payments', { token: admin.token, method: 'POST', data: payment })).data.payments.length, 1);
+  const bank = await call('/api/v1/question-bank', { token: teacher.token, method: 'POST', data: {
+    subjectId, level: '9', topic: 'Algebra', difficulty: 'easy',
+    prompt: '2 + 2 = ?', options: ['4', '5'], correctIndexes: [0], multiple: false, points: 1,
+  } });
+  assert.equal(bank.status, 200, bank.message);
+  assert.equal((await call('/api/v1/question-bank')).status, 401);
+  assert.equal((await call('/api/v1/question-bank/' + bank.data.id, { token: student.token })).status, 403);
+  assert.equal((await call('/api/v1/question-bank?classId=' + classId, { token: teacher.token })).data.length, 1);
   const quiz = await call('/api/v1/quizzes', { token: teacher.token, method: 'POST', data: {
     classId, title: 'Quick quiz', opensAt: new Date(Date.now() - 1000).toISOString(), closesAt: new Date(Date.now() + 3600000).toISOString(),
     durationMinutes: 5, maxAttempts: 1, resultRelease: 'immediate',
-    questions: [{ prompt: '2 + 2 = ?', options: ['4', '5'], correctIndexes: [0], multiple: false, points: 1 }],
+    questions: [{ bankQuestionId: bank.data.id, bankRevision: bank.data.revision }],
   } });
   assert.equal(quiz.status, 200);
   const quizPath = '/api/v1/quizzes/' + quiz.data.id;
@@ -128,7 +137,14 @@ test('study HTTP endpoints persist private submissions and quiz answers across A
   const attemptPath = '/api/v1/attempts/' + attempt.data.id;
   assert.equal((await call(attemptPath + '/answers', { token: student.token, method: 'PUT',
     data: { revision: 0, questionId: key.id, optionIds: key.correctOptionIds } })).status, 200);
+  const archived = await call('/api/v1/question-bank/' + bank.data.id + '/archive', { token: teacher.token, method: 'POST',
+    data: { revision: bank.data.revision, reason: 'Snapshot remains usable' } });
+  assert.equal(archived.status, 200, archived.message);
   await restart();
+  assert.equal((await call('/api/v1/question-bank', { token: teacher.token })).data.length, 0);
+  assert.equal((await call('/api/v1/question-bank?includeArchived=true', { token: teacher.token })).data[0].active, false);
+  assert.equal((await call('/api/v1/question-bank/' + bank.data.id, { token: student.token })).status, 403);
+  assert.equal((await call(quizPath, { token: teacher.token })).data.questions[0].prompt, '2 + 2 = ?');
   assert.equal((await call('/api/v1/charges/' + charge.data.id, { token: student.token })).data.balance, 700000);
   assert.equal((await call('/api/v1/charges', { token: teacher.token })).status, 403);
   assert.equal((await call('/api/v1/submission-files/' + fileId, { token: teacher.token })).data.base64, avatarImage.split(',')[1]);
@@ -479,4 +495,40 @@ test('separate frontend origins support CORS and disallow unconfigured origins',
   const allowed = await call('/api/students', { method: 'OPTIONS', headers: { Origin: 'http://localhost:5173' } });
   assert.equal(allowed.status, 204); assert.equal(allowed.headers.get('access-control-allow-origin'), 'http://localhost:5173');
   assert.equal((await call('/api/health', { headers: { Origin: 'https://untrusted.example' } })).status, 403);
+});
+
+test('billing HTTP confirmation survives retries and restart without duplicate charges and keeps family access scoped', async t => {
+  const { call, login, restart } = await fixture(t);
+  const admin = await login('admin'), teacher = await login('teacher'), student = await login('student');
+  const create = async (resource, data) => {
+    const response = await call('/api/v1/' + resource, { token: admin.token, method: 'POST', data });
+    assert.equal(response.status, 200, response.message); return response.data;
+  };
+  const branch = await create('branches', { name: 'Billing QA', address: 'Test' });
+  const subject = await create('subjects', { name: 'Billing math' });
+  const course = await create('courses', { name: 'Term', subjectId: subject.id, level: '9' });
+  const group = await create('classes', { name: 'Billing class', branchId: branch.id, courseId: course.id, teacherId: teacher.user.id, capacity: 10 });
+  await create('enrollments', { classId: group.id, studentId: student.user.studentId });
+  const plan = await create('billing-plans', { classId: group.id, name: 'Flat fee', mode: 'fixed_period', rate: 500000 });
+  const input = { planId: plan.id, periodStart: '2030-01-01', periodEnd: '2030-01-31', dueDate: '2030-01-05' };
+  assert.equal((await call('/api/v1/billing-plans')).status, 401);
+  assert.equal((await call('/api/v1/billing-plans', { token: student.token })).status, 403);
+  assert.equal((await call('/api/v1/billing/preview', { token: teacher.token, method: 'POST', data: input })).status, 403);
+  const preview = await call('/api/v1/billing/preview', { token: admin.token, method: 'POST', data: input });
+  assert.equal(preview.status, 200, preview.message); assert.equal(preview.data.total, 500000);
+  const confirmation = { ...input, fingerprint: preview.data.fingerprint, reviewed: true, requestId: 'billing-http-retry' };
+  const confirm = () => call('/api/v1/billing/confirm', { token: admin.token, method: 'POST', data: confirmation });
+  const [first, retry] = await Promise.all([confirm(), confirm()]);
+  assert.equal(first.status, 200, first.message); assert.equal(retry.status, 200, retry.message);
+  assert.equal(first.data.id, retry.data.id); assert.equal(first.data.chargeCount, 1);
+  await restart();
+  assert.equal((await confirm()).data.id, first.data.id);
+  assert.equal((await call('/api/v1/charges', { token: student.token })).data.length, 1);
+  const charge = await call('/api/v1/charges/' + first.data.chargeIds[0], { token: student.token });
+  assert.equal(charge.data.total, 500000); assert.equal(charge.data.billing.planRevision, 1);
+  assert.equal((await call('/api/v1/billing/runs', { token: student.token })).status, 403);
+  const runs = await call('/api/v1/billing/runs', { token: admin.token });
+  assert.equal(runs.data.length, 1);
+  const changedKey = await call('/api/v1/billing/confirm', { token: admin.token, method: 'POST', data: { ...confirmation, requestId: 'different-key' } });
+  assert.equal(changedKey.status, 409);
 });

@@ -1,6 +1,6 @@
 # ARCHITECTURE — Student Center
 
-Cập nhật: 2026-11-10. Repo hiện tại: student_center_api.
+Cập nhật: 2026-11-12. Repo hiện tại: student_center_api.
 
 ## Ranh giới hệ thống
 - student_center_api: Node.js >=22.13 ESM, native HTTP, pg 8.23.1; xử lý xác thực, quyền, nghiệp vụ và lưu trữ.
@@ -8,19 +8,27 @@ Cập nhật: 2026-11-10. Repo hiện tại: student_center_api.
 - Web → services HTTP → API auth/policy → module nghiệp vụ → transaction storage → commit → response {code,data,message} → cập nhật màn hình. Token Bearer dùng cho endpoint bảo vệ; không đưa token vào URL tải file.
 
 ## Bản đồ API
-| File | Trách nhiệm |
+
+| Thư mục / file | Trách nhiệm |
 | --- | --- |
-| server.mjs, app.mjs | Khởi động, cấu hình, HTTP/router, auth, điều phối giao dịch |
-| policy.mjs | Quyền và scope dữ liệu |
-| center.mjs, attendance.mjs | Danh mục/lịch/ghi danh, điểm danh |
-| learning-workflow.mjs | Xin nghỉ buổi, học bù, hộp thư |
-| enrollment-policy.mjs, enrollment-requests.mjs | Ngày hiệu lực, bảo lưu/thôi học và phê duyệt |
-| homework.mjs, quizzes.mjs, study-common.mjs | Bài tập, tệp riêng tư, lượt thi, chấm và công bố |
-| finance.mjs | Khoản phải thu, thu/hoàn và điều chỉnh |
-| database.mjs, postgres-database.mjs | Adapter SQLite và PostgreSQL |
-| import-snapshot.mjs, create-postgres-database.mjs | Import có kiểm soát và tạo database |
-| tests/ | API/nghiệp vụ và kiểm thử storage |
-Đường dẫn API: /api/auth/*, /api/students, /api/users và /api/v1/* theo README API.
+| `src/server.mjs`, `src/config/paths.mjs` | Khởi động và cố định gốc dữ liệu ở repo |
+| `src/app.mjs` | HTTP composition, CORS, body limit, transaction/response và quiz expiry |
+| `src/modules/auth/` | Đăng nhập, phiên, đổi mật khẩu, hàm băm |
+| `src/modules/access/` | Sáu vai trò, quyền thao tác và scope bản ghi |
+| `src/modules/accounts/` | Tài khoản, roles/routes, phân công và avatar |
+| `src/modules/students/` | Hồ sơ, validation, tra cứu và overview |
+| `src/modules/center/`, `src/modules/attendance/` | Danh mục, lớp/lịch và điểm danh |
+| `src/modules/enrollments/` | Hiệu lực ghi danh và yêu cầu bảo lưu/thôi học |
+| `src/modules/learning/` | Nghỉ buổi, học bù, roster và đối chiếu kết quả |
+| `src/modules/study/` | Bài tập, đề/lượt thi, ngân hàng và quyền học tập |
+| `src/modules/finance/` | Ledger, thu/hoàn/điều chỉnh và sinh phí |
+| `src/modules/notifications/` | Hộp thư và tạo thông báo cho gia đình |
+| `src/infrastructure/database/` | SQLite/PostgreSQL, initial state, snapshot reader |
+| `src/shared/` | HTTP result/errors/body, validation và state helper |
+| `scripts/` | CLI database create/import và test PostgreSQL |
+| `tests/`, `tests/fixtures/` | Kiểm thử nghiệp vụ, HTTP, storage và fixture |
+
+HTTP contracts giữ nguyên: /api/auth/*, /api/students, /api/users, /api/v1/*. Không thêm lớp controller/service/repository trống.
 
 ## Bản đồ FE
 src/academic chứa màn nghiệp vụ; components con cho điểm danh, yêu cầu ghi danh, nộp bài và thi. src/services chứa HTTP contracts; src/router/index.tsx là route table; src/layout là điều hướng; src/store và src/config quản lý cấu hình/theme. Giữ source demo để tham khảo, không tự mở demo thành tính năng vận hành.
@@ -39,3 +47,14 @@ Database đề xuất: student_center. db:create cần quyền trên server; db:
 
 ## Quyết định còn mở
 Chuẩn hóa PostgreSQL và di chuyển tệp ra storage; giới hạn tải/backup/restore theo dữ liệu thật; nhà cung cấp thanh toán; Zalo/push; công nghệ mobile. Chưa chọn thì ghi rõ chưa quyết định, không tự coi kiến trúc đề xuất đã hoạt động.
+
+## Ngân hàng câu hỏi
+center.questionBank trong snapshot hiện hữu; không cần migration schema riêng. src/modules/study/question-bank.mjs là nguồn validation chung cho câu tự nhập và câu trong ngân hàng. API /api/v1/question-bank (GET/POST), /options (GET), /:id (GET/PUT), /:id/archive (POST). Các filter: classId, subjectId, level, topic, difficulty, search, includeArchived. PUT/archive cần revision. Quiz nhận {bankQuestionId,bankRevision}, kiểm tra scope/môn/trạng thái rồi tạo ID đáp án và bản sao. Bản sao đã lưu được sửa như câu tự nhập trong đề nháp; không tự đồng bộ lại ngân hàng. FE QuestionFields tái sử dụng form; QuestionBank phục vụ quản lý và chọn câu trong StudyEditor. Danh sách hiện tải toàn bộ trong scope rồi phân trang/lọc phía client; cần đo trước mở rộng dữ liệu lớn.
+
+## FEE-01 — Cấu trúc sinh phí
+center.billingPlans lưu biểu phí và history/revision, center.billingRuns lưu snapshot lần sinh gồm kỳ, chính sách, đơn giá, danh sách tạo/bỏ qua/miễn, dấu vết session/enrollment, discounts, actor và requestDigest. charges.billing giữ nguồn tính phí và phiên bản; src/modules/finance/ledger.mjs tiếp tục là nơi thu/hoàn/điều chỉnh. Không thay schema adapter JSONB/SQLite.
+Preview tính hoàn toàn tại server và băm snapshot SHA-256. Confirm kiểm tra quyền hiện tại rồi xử lý idempotency theo actor+requestId, so fingerprint, tính lại và lưu charges + run + notifications trong cùng giao dịch đã có. Coverage dựa run/charge, không chỉ planId hoặc requestId, nhằm chống trùng giữa hai người/cách tính. PostgreSQL SELECT FOR UPDATE bảo vệ đồng thời; SQLite chỉ một API process.
+FE services/billing.ts khai báo hợp đồng; components/Billing.tsx quản lý biểu phí, preview, discounts và lịch sử trong modal của Finance.tsx. Ngày/đơn giá/miễn giảm không do client quyết định kết quả cuối.
+
+## STRUCTURE-01 — 2026-11-12
+Source API gom theo domain và hạ tầng. Shared state/validation và notifications service không còn thuộc workflow nghỉ/học bù; tài chính không import study-policy chỉ để tìm lớp/chủ hồ sơ. Password và initial-state tách khỏi SQLite để PostgreSQL không phụ thuộc adapter SQLite khi khởi tạo. Snapshot reader là module runtime, import là CLI riêng. Auth/CRUD, payload, status/error và scope giữ nguyên. config/paths.mjs cố định DATA_FILE/LEGACY_DATA_FILE/SQLITE_IMPORT_FILE tương đối ở repo root; .env/data không di chuyển. Đối số đường dẫn CLI import vẫn theo cwd. Tên lệnh npm/yarn không đổi, chỉ đổi entrypoint nội bộ.

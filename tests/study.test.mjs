@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { handleHomework } from '../homework.mjs';
-import { handleQuizzes, expireQuizAttempts } from '../quizzes.mjs';
+import { handleHomework } from '../src/modules/study/homework.mjs';
+import { handleQuizzes, expireQuizAttempts } from '../src/modules/study/quizzes.mjs';
 
 function fixture() {
   const teacher = { id: 'teacher', role: 'teacher', status: 'active' };

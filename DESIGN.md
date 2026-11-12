@@ -21,3 +21,6 @@ Giữ giao diện tiếng Anh và thiết kế template hiện hữu trừ khi n
 
 ## Checklist UI trước nghiệm thu
 Kiểm tra màn nhỏ, bàn phím, nhãn trường, bảng trống, mạng lỗi, submit lặp, phiên hết hạn, tài khoản khác quyền và link trực tiếp. Thay đổi ảnh phải kiểm tra hủy/đóng mà chưa Save. Mobile app chưa có bộ giao diện được triển khai.
+
+## FEE-01
+Finance giữ sổ phí gốc, thêm modal Billing plans & generation với các tab biểu phí, sinh khoản phải thu và lịch sử. Preview hiển thị chính sách, đơn giá, eligibility/số buổi, miễn giảm, lý do và tổng. Sửa miễn giảm làm vô hiệu Confirm cho tới Recalculate preview và rà soát lại. Hiển thị tách charge/waiver, lỗi stale preview cần xem lại; không báo đã thanh toán khi chỉ tạo khoản phải thu.

@@ -1,3 +1,4 @@
+import { initialState } from '../src/infrastructure/database/initial-state.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -6,10 +7,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import pg from 'pg';
-import { openDatabase, initialState } from '../database.mjs';
-import { createApplication } from '../app.mjs';
-import { openPostgresDatabase } from '../postgres-database.mjs';
-import { readSnapshot } from '../import-snapshot.mjs';
+import { openDatabase } from '../src/infrastructure/database/sqlite.mjs';
+import { createApplication } from '../src/app.mjs';
+import { openPostgresDatabase } from '../src/infrastructure/database/postgres.mjs';
+import { readSnapshot } from '../src/infrastructure/database/snapshot.mjs';
 
 const enabled = { skip: !process.env.TEST_DATABASE_URL };
 async function fixture(t, initialStateFactory = () => ({ users: [], students: [], sessions: [], center: { counter: 0 } })) {

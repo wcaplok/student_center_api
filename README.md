@@ -67,7 +67,7 @@ Students save drafts through PUT /api/v1/assignments/{id}/submission with revisi
 
 GET /api/v1/assignments/{id}/submissions returns authorized submitted work. Files are retrieved through authenticated GET /api/v1/submission-files/{id}. Student drafts are private. POST /api/v1/submissions/{id}/grade takes versionId, gradeRevision, score, feedback and publish. Assistants require canGrade=true and an assigned class. Existing published results remain visible while a correction is still a draft.
 
-Quizzes use GET/POST /api/v1/quizzes, GET/PUT/DELETE /api/v1/quizzes/{id} for author review and draft maintenance, and POST /api/v1/quizzes/{id}/publish. Questions are authored directly in each draft. Published versions are immutable. Students start or resume with POST /api/v1/quizzes/{id}/attempts. GET of that route lists authorized attempts.
+Quizzes use GET/POST /api/v1/quizzes, GET/PUT/DELETE /api/v1/quizzes/{id} for author review and draft maintenance, and POST /api/v1/quizzes/{id}/publish. Questions can be authored directly or selected from the subject-scoped question bank. Published versions are immutable. Students start or resume with POST /api/v1/quizzes/{id}/attempts. GET of that route lists authorized attempts.
 
 GET /api/v1/attempts/{id} retrieves an authorized attempt. PUT /api/v1/attempts/{id}/answers takes revision, questionId and optionIds. POST /api/v1/attempts/{id}/submit is idempotent. Server time limits each attempt to the earlier of duration expiry and quiz closing. Expiry is checked on reads/writes and by a background timer. Scores and correct choices follow the release policy. Multiple-choice questions require exactly the correct set for full points. Best score is used across attempts.
 
@@ -75,7 +75,7 @@ GET /api/v1/attempts/{id} retrieves an authorized attempt. PUT /api/v1/attempts/
 
 GET/POST /api/v1/charges lists scoped records or creates a charge for an enrolled student. GET /api/v1/charges/{id} includes payments, refunds and adjustments. Admin and assigned branch managers can record confirmed cash or bank-transfer payments using POST /api/v1/payments. Send chargeId, amount, method, reference and a stable requestId. Whole VND amounts are supported.
 
-POST /api/v1/payments/{id}/refunds records a refund with amount, reason and a stable requestId. It records a refund performed outside this app. PUT /api/v1/charges/{id} changes description and dueDate. POST /api/v1/charges/{id}/adjustments takes a signed delta and reason. POST /api/v1/charges/{id}/void requires a reason and zero net payments. Charge mutations require the current revision. Payments and refunds retain their history. Parents and students can read only their own linked charges. Charges are created manually in this version; automatic billing, a payment gateway and bank reconciliation are pending.
+POST /api/v1/payments/{id}/refunds records a refund with amount, reason and a stable requestId. It records a refund performed outside this app. PUT /api/v1/charges/{id} changes description and dueDate. POST /api/v1/charges/{id}/adjustments takes a signed delta and reason. POST /api/v1/charges/{id}/void requires a reason and zero net payments. Charge mutations require the current revision. Payments and refunds retain their history. Parents and students can read only their own linked charges. Charges can be entered manually or generated from billing plans with preview and explicit confirmation. Unattended scheduled billing, a payment gateway and bank reconciliation are pending.
 
 ## PostgreSQL setup and SQLite migration
 
@@ -127,3 +127,25 @@ Fee arrangements are recorded as part of the approval. Actual tuition adjustment
 ## Project control documents
 
 [PRD](PRD.md) · [Architecture](ARCHITECTURE.md) · [Design](DESIGN.md) · [Rules](RULES.md) · [Tasks](TASKS.md) · [Progress](PROGRESS.md). Requirements and implementation status are tracked separately; update the affected documents after each work batch.
+
+## Shared question bank
+
+Admin and assigned teachers use GET/POST /api/v1/question-bank, GET /options, GET/PUT /{id}, and POST /{id}/archive. Question fields: subjectId, level, topic, difficulty (easy/medium/hard), prompt, options (2–8 strings), multiple, correctIndexes, points. Updates and archival require revision; archive also requires reason. Teachers share read/use access within subjects of their active assigned classes and edit only their own questions; Admin can manage all. Family, managers and assistants cannot access bank keys.
+
+GET filters: subjectId, classId, level, topic, difficulty, search, includeArchived=true. A class filter checks assignment and matches the class course subject. Quiz questions can be references {bankQuestionId,bankRevision}; saving validates subject/scope/version/active status and copies fixed content with fresh answer IDs. Changes to a bank question never rewrite existing quiz or attempt snapshots. Archived questions cannot be selected again.
+
+## Billing plans and batch generation
+
+Admin and assigned branch managers use GET/POST /api/v1/billing-plans, GET/PUT /{id}, and POST /{id}/archive. Plan input: classId, name, mode (fixed_period/per_session), rate (whole VND). Update/archive require revision; archive requires reason. Prior plan versions and existing charges are retained.
+
+POST /api/v1/billing/preview takes planId, periodStart, periodEnd (inclusive YYYY-MM-DD, up to 366 days), dueDate and optional discounts [{studentId,amount,reason}] (up to 100). It does not write. Fixed fees use participation at the end of the first day without proration. Per-session fees count active scheduled sessions while enrollment is eligible; pauses/withdrawal/admission use Asia/Bangkok. Regular absence does not automatically reduce charges; makeup pupils are not billed in the receiving class.
+
+POST /api/v1/billing/confirm takes the same values plus fingerprint, reviewed:true and a stable requestId. The server recalculates, refuses stale previews, and commits all generated charges, waiver coverage, run history and notifications together. Repeat the exact request after a timeout; it returns the original run. Overlapping generated or waived periods are skipped across plans and even after voiding. Adjust corrections through the ledger rather than regenerating. GET /api/v1/billing/runs lists scoped history. Families use the existing charges endpoints to see their own generated charges. Full waivers are recorded in the billing run and notified to families.
+
+Manual charges have no reliable coverage interval: preview flags active manual charges due within the period, but staff must inspect the ledger for other overlaps too. This is operator-confirmed batch generation, not a cron job or payment transfer. See PRD.md for policies and PROGRESS.md for validation evidence.
+
+## Source layout
+
+Runtime code is in `src/`; business handlers are grouped under `src/modules/`, storage under `src/infrastructure/database/`, and common HTTP/state/validation helpers under `src/shared/`. Operational CLIs live in `scripts/`. See [the folder guide](docs/folder-structure.md) for the full tree and ownership rules.
+
+Run from the repository root as before: `npm run dev` / `yarn dev`, `npm start`, `npm test`, `npm run db:create`, `npm run db:import -- ./data/database.sqlite`, `npm run test:postgres`. Direct startup uses `node src/server.mjs`. The root `.env` and data paths remain in place; this source refactor requires no data migration.

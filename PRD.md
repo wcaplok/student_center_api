@@ -28,7 +28,20 @@ Backend quyết định quyền thao tác và phạm vi bản ghi. Không xem �
 9. Hộp thư web lưu bền, đúng người nhận và trạng thái đọc. Mục tiêu tiếp theo: push app và Zalo sau khi có cấu hình, tài khoản và điều kiện gửi phù hợp.
 
 ## Phạm vi chưa hoàn thành
-Ngân hàng câu hỏi dùng chung; sinh học phí tự động; thanh toán/đối soát trực tuyến; Zalo/push; app mobile; báo cáo vận hành mở rộng; kiểm chứng triển khai production. Không cam kết các mục này đã có qua màn hình/demo.
+Lịch sinh phí tự chạy nền; thanh toán/đối soát trực tuyến; Zalo/push; app mobile; báo cáo vận hành mở rộng; kiểm chứng triển khai production. Không cam kết các mục này đã có qua màn hình/demo.
 
 ## Nguồn và kiểm soát thay đổi
 Đặc tả chi tiết: docs/center-system-spec.vi.md trong repo student_center_admin. Các đoạn mô tả phiên bản cũ không dùng làm bằng chứng đã triển khai. Mọi thay đổi phạm vi phải cập nhật PRD, TASKS, PROGRESS và hợp đồng API liên quan ở cả hai repo. Không ghi mật khẩu hoặc dữ liệu thật vào tài liệu.
+
+## Quyết định QUIZ-01 — 2026-11-10
+Ngân hàng câu hỏi dùng chung theo môn: Admin quản lý tất cả; giáo viên có lớp active được phân công ở môn đó được đọc/dùng, và sửa/archive câu do mình tạo. Các vai trò khác không có quyền xem ngân hàng kể cả trợ giảng được chấm. Gồm môn, cấp độ dạng văn bản, chủ đề, độ khó, câu/đáp án và điểm. Xóa nghiệp vụ là archive có lý do, không xóa lịch sử. Câu được sao chép khi lưu đề; sửa bản sao chỉ ảnh hưởng đề nháp đó. Chưa hỗ trợ ảnh/công thức rich text, import hàng loạt hay tự sinh đề ngẫu nhiên từ ngân hàng.
+
+## FEE-01 — Chính sách MVP đã triển khai 2026-11-10
+Biểu phí theo lớp có tên, cách tính, đơn giá VND và revision; Admin/manager đúng cơ sở được quản lý. Chọn kỳ từ ngày đến ngày (bao gồm hai đầu), hạn nộp; mặc định web gợi ý tháng hiện tại để người dùng kiểm tra lại. Mỗi kỳ tối đa 366 ngày.
+- Fixed period: tính một mức cho học sinh tham gia vào cuối ngày đầu kỳ theo Asia/Bangkok. Không tự prorate; vào học giữa kỳ hoặc thay đổi sau mốc này xử lý bằng khoản thu/bút toán riêng.
+- Per session: đơn giá nhân số buổi active được xếp lịch trong kỳ mà ghi danh cho phép tham gia đúng giờ bắt đầu. Không tính lúc bảo lưu/sau thôi học; ngày quay lại được tham gia. Vắng buổi thông thường chưa tự giảm phí. Không thu thêm học sinh học bù ở lớp nhận. Ghi danh archive không được tự tái dựng để truy thu lịch sử.
+- Có miễn giảm theo học sinh, tối đa số phí gốc, phải có lý do. Miễn toàn bộ tạo ghi nhận waiver trong lần sinh phí, không tạo khoản nợ 0; gia đình được thông báo.
+- Preview chỉ đọc; chỉnh giảm phí phải tính lại. Confirm yêu cầu đã rà soát và fingerprint còn khớp. Đổi dữ liệu nguồn có ảnh hưởng kết quả phải xem lại; gửi lại requestId trả về cùng lần sinh.
+- Một học sinh/lớp đã sinh hoặc miễn trong kỳ giao nhau sẽ không sinh lại dù đổi biểu phí/cách tính hoặc void khoản phí. Điều chỉnh theo sổ phí riêng.
+- Khoản thủ công chưa có metadata kỳ nên không thể tự suy ra trùng; UI chỉ cảnh báo các khoản thủ công có hạn trong kỳ. Người xác nhận phải kiểm tra sổ phí cả khi không có cảnh báo.
+Sinh phí hiện do người có quyền chủ động Preview → Confirm, chưa có cron tự chạy, thanh toán online hoặc tự quyết định hoàn tiền khi lịch/ghi danh thay đổi.

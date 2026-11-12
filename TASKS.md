@@ -14,9 +14,9 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 | ID | Trạng thái / chủ trì | Kết quả nghiệm thu cần có |
 | --- | --- | --- |
 | DB-01 | Chờ cấu hình / API + chủ server | Cung cấp DATABASE_URL qua .env, tạo student_center thật, backup source; kiểm tra target trống, import, đăng nhập và so khớp số liệu. Không công bố đã migrate khi thiếu bằng chứng |
-| REL-01 | Chưa làm / API + Admin | Review diff PostgreSQL/lifecycle, chạy checks phù hợp, ghi kết quả; commit/push khi được yêu cầu; smoke trên môi trường triển khai |
-| QUIZ-01 | Chưa làm / API + Admin | Ngân hàng câu hỏi: CRUD, môn/chủ đề/độ khó, scope, chọn vào đề; sửa câu gốc không thay đề/lượt đã công bố |
-| FEE-01 | Chưa làm / API + Admin | Thống nhất chu kỳ, đơn giá, miễn giảm và bảo lưu; sinh phí có preview, xác nhận, chống tạo trùng và lịch sử điều chỉnh |
+| REL-01 | Một phần / API + Admin | PostgreSQL/lifecycle và tài liệu đã push trước; QUIZ-01/FEE-01/BUILD-01 còn local. Review, commit/push khi được yêu cầu và smoke môi trường triển khai |
+| QUIZ-01 | Đã làm / API + Admin | Ngân hàng câu hỏi: CRUD, môn/chủ đề/độ khó, scope, chọn vào đề; sửa câu gốc không thay đề/lượt đã công bố |
+| FEE-01 | Đã làm MVP / API + Admin | Thống nhất chu kỳ, đơn giá, miễn giảm và bảo lưu; sinh phí có preview, xác nhận, chống tạo trùng và lịch sử điều chỉnh |
 | NOTIFY-01 | Chưa làm / API + Admin | Cấu hình người nhận/kênh; retry/dedupe và nhật ký gửi; Zalo/push cần thông tin tích hợp, nội dung/mẫu và điều kiện gửi trước kiểm chứng thật |
 | MOBILE-01 | Chưa làm / mobile + API | Chọn stack, tạo client riêng cho teacher/assistant/parent/student; đăng nhập, scope, lịch, điểm danh, bài tập/thi và thông báo; không fork nghiệp vụ server |
 | PAY-01 | Chưa làm / API + Admin | Chọn nhà cung cấp; xác minh callback, idempotency, đối soát, hoàn tiền và sandbox end-to-end; không tin ảnh chuyển khoản là đã thanh toán |
@@ -28,3 +28,24 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 2. API giữ dữ liệu/quyền/giao dịch; Admin gọi hợp đồng và xử lý trạng thái thực tế.
 3. Kiểm chứng trường hợp thường, sai quyền, lỗi mạng/cạnh tranh có liên quan.
 4. Ghi file thay đổi, lệnh/kết quả, hạn chế và bước tiếp theo vào PROGRESS; chỉ tick khi có bằng chứng. Nếu bị chặn, ghi điều kiện cần thay vì tick hoàn thành.
+
+## QUIZ-01 — Kết quả 2026-11-10
+- [x] CRUD theo lưu trữ mềm: tạo/đọc/sửa/archive với revision và lịch sử. Môn/cấp độ/chủ đề/độ khó, câu một/nhiều đáp án.
+- [x] Admin toàn bộ; giáo viên dùng chung trong môn có lớp đang được giao, chỉ sửa câu của mình; các vai trò khác không truy cập đáp án ngân hàng.
+- [x] Chọn câu đúng môn vào đề; backend kiểm tra quyền, revision và trạng thái trước sao chép. Đề/lượt cũ không đổi khi sửa/archive câu gốc.
+- [x] Test backend và HTTP persistence; kiểm tra web tạo/sửa/archive/chọn và lưu đề bằng dữ liệu riêng. Xem PROGRESS cho giới hạn kiểm chứng.
+
+## FEE-01 — Kết quả 2026-11-10
+- [x] Biểu phí fixed_period/per_session theo lớp, sửa có revision/history, archive giữ lịch sử.
+- [x] Preview có tiêu chí tham gia, buổi tính phí và các hàng bỏ qua; miễn giảm VND và lý do; xác nhận bắt buộc tính lại khi thay đổi.
+- [x] Confirm nguyên tử, retry ổn định, chống kỳ giao nhau kể cả đổi plan hoặc void; miễn toàn bộ giữ coverage.
+- [x] Scope Admin/manager, gia đình chỉ đọc khoản phí của mình; thông báo đúng đối tượng.
+- [x] Kiểm thử đơn vị/HTTP cạnh tranh/restart/rollback và kiểm tra web bằng dữ liệu giả; chi tiết trong PROGRESS.
+- [ ] FEE-02: Sau khi trung tâm chốt nhu cầu, thiết kế lịch sinh phí nền, prorate theo ngày/chính sách khác và thay đổi lịch sau tạo phí; không tự bật trong MVP.
+
+## STRUCTURE-01 — Hoàn thành 2026-11-12
+- [x] Gom src/modules, infrastructure/database, shared, config và scripts theo trách nhiệm.
+- [x] Tách auth/accounts/students khỏi app; tách notifications và các helper chung, giữ hợp đồng/quyền.
+- [x] Cập nhật imports và scripts; yarn dev/npm run dev giữ tên, .env/data không di chuyển.
+- [x] SQLite 44 pass +4 PG-only skip; PostgreSQL QA 48/48 pass; db:create, db:import và test:postgres qua scripts mới đạt.
+- [x] Test entrypoint từ cwd khác xác nhận vị trí DATA_FILE và health; syntax/local imports 43 file đạt. Không có thay đổi sản phẩm FE trong đợt này.

@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleEnrollmentRequests } from '../enrollment-requests.mjs';
-import { centerDate, effectiveTime, enrollmentActiveOn, enrollmentHoldsSeat, enrollmentStatus } from '../enrollment-policy.mjs';
-import { attendanceRoster, handleWorkflow } from '../learning-workflow.mjs';
-import { handleCenter } from '../center.mjs';
-import { handleHomework } from '../homework.mjs';
-import { handleQuizzes } from '../quizzes.mjs';
+import { handleEnrollmentRequests } from '../src/modules/enrollments/requests.mjs';
+import { centerDate, effectiveTime, enrollmentActiveOn, enrollmentHoldsSeat, enrollmentStatus } from '../src/modules/enrollments/policy.mjs';
+import { attendanceRoster, handleWorkflow } from '../src/modules/learning/workflow.mjs';
+import { handleCenter } from '../src/modules/center/center.mjs';
+import { handleHomework } from '../src/modules/study/homework.mjs';
+import { handleQuizzes } from '../src/modules/study/quizzes.mjs';
 
 const day = offset => centerDate(Date.now() + offset * 86400000);
 const at = offset => new Date(effectiveTime(day(offset)) + 36000000).toISOString();

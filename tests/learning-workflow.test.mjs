@@ -1,8 +1,9 @@
+import { handleNotifications } from '../src/modules/notifications/notifications.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { handleWorkflow, attendanceRoster } from '../learning-workflow.mjs';
-import { handleAttendance } from '../attendance.mjs';
-import { handleCenter } from '../center.mjs';
+import { handleWorkflow, attendanceRoster } from '../src/modules/learning/workflow.mjs';
+import { handleAttendance } from '../src/modules/attendance/attendance.mjs';
+import { handleCenter } from '../src/modules/center/center.mjs';
 
 function fixture() {
   const future = days => new Date(Date.now() + days * 86400000).toISOString();
@@ -35,7 +36,7 @@ function fixture() {
   const fail = (status, message) => { const error = new Error(message); error.status = status; throw error; };
   const call = (path, method = 'GET', input = {}, user = parent) => {
     const url = new URL('/api/v1/' + path, 'http://localhost');
-    return handleWorkflow({ db, user, path: url.pathname, method, input, query: url.searchParams, fail });
+    return (path.startsWith('notifications') ? handleNotifications : handleWorkflow)({ db, user, path: url.pathname, method, input, query: url.searchParams, fail });
   };
   const attend = (sessionId, user, finalize, input) => handleAttendance({ db, sessionId, user, finalize, input, method: finalize ? 'POST' : 'PUT', fail });
   return { db, state, fail, call, attend, admin, teacher, parent, student, stranger, assistant };

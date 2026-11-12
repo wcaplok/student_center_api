@@ -1,0 +1,131 @@
+import { createServer } from 'node:http';
+import { openDatabase } from './infrastructure/database/sqlite.mjs';
+import { studentAccess } from './modules/access/policy.mjs';
+import { handleAccounts } from './modules/accounts/accounts.mjs';
+import { handleAttendance } from './modules/attendance/attendance.mjs';
+import { createAuth } from './modules/auth/auth.mjs';
+import { handleCenter } from './modules/center/center.mjs';
+import { handleEnrollmentRequests } from './modules/enrollments/requests.mjs';
+import { handleBilling } from './modules/finance/billing.mjs';
+import { handleFinance } from './modules/finance/ledger.mjs';
+import { handleWorkflow } from './modules/learning/workflow.mjs';
+import { handleNotifications } from './modules/notifications/notifications.mjs';
+import { handleStudents } from './modules/students/students.mjs';
+import { handleHomework } from './modules/study/homework.mjs';
+import { handleQuestionBank } from './modules/study/question-bank.mjs';
+import { handleQuizzes, expireQuizAttempts } from './modules/study/quizzes.mjs';
+import { ApiError, fail, readBody, apiResult } from './shared/http.mjs';
+
+export function createApplication({ database, dataFile, legacyFile, production = false, adminPassword, allowedOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173'] } = {}) {
+  const db = database ?? openDatabase(dataFile, { production, adminPassword, legacyFile });
+  const auth = createAuth(db);
+  const { authorize } = auth;
+
+  const server = createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    try {
+      // Read large uploads before taking the PostgreSQL transaction lock.
+      if (['POST', 'PUT'].includes(req.method)) {
+        const requestPath = new URL(req.url, 'http://localhost').pathname;
+        const limit = /^\/api\/v1\/(assignments|submissions|submission-files)(?:\/|$)/.test(requestPath) ? 12 * 1024 * 1024
+          : /^\/api\/v1\/(quizzes|attempts)(?:\/|$)/.test(requestPath) ? 512 * 1024
+            : requestPath === '/api/auth/avatar' || /^\/api\/users(?:\/|$)/.test(requestPath) ? 190000 : 64 * 1024;
+        req.parsedBody = await readBody(req, limit);
+      }
+      const result = await db.run(async () => {
+        const origin = req.headers.origin;
+        if (origin) {
+          if (!allowedOrigins.includes(origin)) fail(403, 'Origin is not allowed');
+          res.setHeader('Access-Control-Allow-Origin', origin);
+          res.setHeader('Vary', 'Origin');
+          res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+          res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+        }
+        if (req.method === 'OPTIONS') return { status: 204 };
+        const url = new URL(req.url, 'http://localhost');
+        const path = url.pathname;
+        const method = req.method;
+        if (path === '/api/health' && method === 'GET') return apiResult({ status: 'ok' });
+        if (path.startsWith('/api/auth/')) return auth.handleAuth({ req, path, method });
+
+        const user = authorize(req);
+        if (/^\/api\/v1\/enrollment-requests(?:\/|$)/.test(path)) {
+          const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
+          return apiResult(handleEnrollmentRequests({ db, user: authorize(req), path, method, input, fail }));
+        }
+        if (/^\/api\/v1\/(billing|billing-plans)(?:\/|$)/.test(path)) {
+          const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
+          return apiResult(handleBilling({ db, user: authorize(req), path, method, input, fail }));
+        }
+        if (/^\/api\/v1\/(charges|payments)(?:\/|$)/.test(path)) {
+          const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
+          return apiResult(handleFinance({ db, user: authorize(req), path, method, input, fail }));
+        }
+        if (/^\/api\/v1\/(assignments|submissions|submission-files)(?:\/|$)/.test(path)) {
+          const input = ['POST', 'PUT'].includes(method) ? await readBody(req, 12 * 1024 * 1024) : {};
+          return apiResult(handleHomework({ db, user: authorize(req), path, method, input, fail }));
+        }
+        if (/^\/api\/v1\/question-bank(?:\/|$)/.test(path)) {
+          const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
+          return apiResult(handleQuestionBank({ db, user: authorize(req), path, method, input, query: url.searchParams, fail }));
+        }
+        if (/^\/api\/v1\/(quizzes|attempts)(?:\/|$)/.test(path)) {
+          const input = ['POST', 'PUT'].includes(method) ? await readBody(req, 512 * 1024) : {};
+          return apiResult(handleQuizzes({ db, user: authorize(req), path, method, input, fail }));
+        }
+        if (/^\/api\/v1\/notifications(?:\/|$)/.test(path)) {
+          return apiResult(handleNotifications({ db, user: authorize(req), path, method, fail }));
+        }
+        if (/^\/api\/v1\/(leave-requests|makeup-options|makeup-absences|makeup-bookings)(?:\/|$)/.test(path)) {
+          const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
+          return apiResult(handleWorkflow({ db, user: authorize(req), path, method, input, query: url.searchParams, fail }));
+        }
+        if (path === '/api/center-options' && method === 'GET') {
+          if (!['admin', 'manager'].includes(user.role)) fail(403, 'Access denied');
+          return apiResult({
+            teachers: db.state.users.filter(account => account.role === 'teacher' && account.status === 'active')
+              .map(account => ({ id: account.id, name: account.username, active: true })),
+            students: db.state.students.filter(student => student.status === 'active' && studentAccess(user, student.id, db.state))
+              .map(student => ({ id: student.id, name: `${student.fullName} (${student.studentCode})`, active: true })),
+          });
+        }
+        const attendanceMatch = path.match(/^\/api\/v1\/sessions\/([^/]+)\/attendance(\/finalize)?$/);
+        if (attendanceMatch) {
+          const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
+          return apiResult(handleAttendance({ db, sessionId: attendanceMatch[1], finalize: !!attendanceMatch[2], method, user: authorize(req), input, fail }));
+        }
+        const centerMatch = path.match(/^\/api\/v1\/([a-z]+)(?:\/([^/]+))?$/);
+        if (centerMatch) {
+          const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
+          return apiResult(handleCenter({ db, resource: centerMatch[1], id: centerMatch[2], method, user: authorize(req), input, fail }));
+        }
+        if (path === '/api/users' || path.startsWith('/api/users/') || path === '/api/roles' || path.startsWith('/api/roles/')) {
+          return handleAccounts({ db, user, req, path, method, auth });
+        }
+        if (path === '/api/students' || path.startsWith('/api/students/') || ['/api/overview', '/api/student-options'].includes(path)) {
+          return handleStudents({ db, user, req, path, method, url, auth });
+        }
+        fail(404, 'API endpoint not found');
+      });
+      if (result.status === 204) { res.writeHead(204); res.end(); return; }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ code: 200, ...result }));
+    } catch (error) {
+      const status = error instanceof ApiError ? error.status : 500;
+      if (status === 500) console.error('API request failed:', error.code ?? error.message);
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ code: status, data: null, message: status === 500 ? 'Internal server error' : error.message }));
+    }
+  });
+  server.requestTimeout = 120000;
+  const expiryTimer = setInterval(async () => {
+    try { await db.run(() => expireQuizAttempts(db)); } catch (error) { console.error('Quiz expiry failed:', error.code ?? error.message); }
+  }, 10000);
+  expiryTimer.unref();
+  server.databaseClosed = new Promise((resolve, reject) => server.once('close', () => {
+    clearInterval(expiryTimer);
+    Promise.resolve().then(() => db.close()).then(resolve, reject);
+  }));
+  return server;
+}
