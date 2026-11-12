@@ -65,3 +65,10 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Bộ lọc scope/cơ sở/lớp/học sinh/ngày, giữ đúng quyền sáu vai trò; tài chính chặn teacher/assistant.
 - [x] Kiểm thử ngày trung tâm, draft/answer leakage, điều chỉnh/thu/hoàn/void và HTTP scope; xem PROGRESS cho kết quả cuối.
 - [ ] REPORT-02: Bài chưa nộp, tổng kết best quiz, export có quyền, so sánh kỳ và tối ưu dữ liệu lớn khi có yêu cầu cụ thể.
+
+## QA-01 — HTTP acceptance 2026-11-12
+- [x] Luồng xuyên module theo 6 vai trò: attendance, payment/adjust/refund, homework grading, reports, notifications, restart và thu hồi quyền parent.
+- [x] PostgreSQL thử riêng 59/59 pass; SQLite 55 pass +4 skip; frontend typecheck/build đạt.
+- [x] Sửa lỗi Reports che lỗi tải options và Refresh không tải lại options.
+- [ ] QA-02: Kiểm tra browser theo vai trò/kích thước màn hình và lỗi mạng có kiểm soát. Không gộp với bằng chứng HTTP này.
+- [ ] OPS-01: Backup/restore, tải, HTTPS và nghiệm thu trên môi trường triển khai thật vẫn chưa có bằng chứng.

@@ -157,3 +157,7 @@ The inbox now supports personal preferences, center/branch delivery policies, ca
 ## Reports
 
 Scoped read-only attendance, published learning results and current tuition debt reports are available under /api/v1/reports. See [definitions and API](docs/reports.md) for date semantics, roles and limits.
+
+## Acceptance evidence
+
+See [the HTTP acceptance matrix](docs/acceptance.md) for six-role coverage, reproducible checks and production/browser checks still outstanding.

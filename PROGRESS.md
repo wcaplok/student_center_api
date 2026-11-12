@@ -68,3 +68,10 @@ Kết quả cuối REPORT-01: Admin typecheck và build production đạt (20.91
 
 ## Cập nhật GitHub NOTIFY-01 / REPORT-01 — 2026-11-12
 Người dùng yêu cầu push hai repo. Remote main khớp HEAD trước commit. Kiểm chứng mới nhất: API SQLite 54 pass +4 PG-only skip (58 tổng); PostgreSQL QA 55/55 ở đợt thông báo, không bao gồm 3 test report mới. Admin typecheck và production build đã đạt sau thay đổi report cuối. Không lặp test khi không có thay đổi code mới. Đã kiểm tra file loại trừ và staged diff; không đưa .env/database/dữ liệu QA vào Git. Xem git log/origin/main cho commit phát hành; các ghi chú chưa push ở mục trước là lịch sử.
+
+## QA-01 — 2026-11-12
+Đã bổ sung acceptance test HTTP 6 vai trò xuyên attendance/finance/homework/reports/notifications, qua restart và thu hồi liên kết parent. Kết quả PostgreSQL 18 QA 59/59 pass; SQLite 55 pass +4 PostgreSQL-only skip. Luồng xác minh số dư tổng 460, branch 160, family 60 (VND giả), draft grade null rồi published 9, dữ liệu chéo lớp bị chặn và token cũ bị thu hồi.
+Đã sửa Reports.tsx: lỗi options độc lập với lỗi dữ liệu; Refresh tải lại options; callback không cập nhật state sau abort. Admin typecheck/build đạt (20.16 giây); cảnh báo bundle lớn còn trong BUILD-02. Không thực hiện browser acceptance trong đợt này. Ma trận và giới hạn ở docs/acceptance.md của API. Chưa phải nghiệm thu production: DB server ngoài, restore/tải/HTTPS và provider thật vẫn còn. Chưa commit/push đợt QA-01.
+
+## Cập nhật QA-01 và quy tắc GitHub — 2026-11-12
+Người dùng yêu cầu tự commit/push sau mỗi giai đoạn từ nay. Đã lưu chỉ dẫn vào RULES.md. Đợt này phát hành phần QA-01 còn chờ: acceptance HTTP 6 vai trò, sửa tải lại/error bộ lọc Reports và tài liệu. Bằng chứng trước push: PostgreSQL QA 59/59 pass, SQLite 55 pass +4 skip, Admin typecheck/build đạt; không có thay đổi nghiệp vụ mới cần chạy lại toàn bộ. Xem git log/origin/main cho commit phát hành; ghi chú chưa push ở mục trước là lịch sử.

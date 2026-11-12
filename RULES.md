@@ -31,3 +31,6 @@ Producer phải truyền loại sự kiện, nguồn, classId và khóa theo phi
 
 ## Quy tắc báo cáo
 Không tạo công thức công nợ khác ledger. Nêu rõ mốc ngày chọn dữ liệu và số dư hiện tại. Không gộp tỷ lệ/điểm các thang khác nhau khi chưa định nghĩa; không lộ draft, đáp án hoặc điểm chưa release trong báo cáo dù UI ẩn cột. Mọi filter phải được kiểm tra scope ở backend; aggregate cũng không được chứa bản ghi ngoài quyền.
+
+## Tự động cập nhật GitHub sau mỗi giai đoạn
+Theo chỉ dẫn trực tiếp của người dùng ngày 2026-11-12: sau mỗi giai đoạn đã hoàn thành, chạy kiểm chứng phù hợp, cập nhật tài liệu/tiến độ, rà soát file nhạy cảm rồi tự commit và push thay đổi liên quan lên origin/main của hai repo API và Admin, không hỏi lại xác nhận push. Chỉ push repo có thay đổi. Xác minh remote khớp HEAD và báo commit/kết quả. Không dùng force-push để ghi đè thay đổi người khác; không đưa .env, token, database hoặc dữ liệu QA vào Git. Nếu push bị lỗi, báo chính xác phần chưa đồng bộ. Quy tắc này không cho phép tự triển khai production hoặc gửi tin ra Zalo/push.

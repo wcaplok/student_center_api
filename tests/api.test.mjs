@@ -589,3 +589,80 @@ test('notification policy, suppression, retry audit and preferences persist acro
   assert.equal((await call('/api/v1/notifications/read-all', { token: student.token, method: 'POST', data: {} })).status, 200);
   assert.ok((await call('/api/v1/notifications', { token: student.token })).data[0].readAt);
 });
+
+test('acceptance: six roles see scoped reports and notifications while ledger and released grades reconcile across restart and access revocation', async t => {
+ const {call,login,restart}=await fixture(t);
+ const admin=await login('admin'),teacher=await login('teacher'),student=await login('student');
+ const post=async(path,data,token=admin.token,method='POST')=>{
+  const r=await call(path,{token,method,data});assert.equal(r.status,200,r.message);return r.data;
+ };
+ const create=(resource,data)=>post('/api/v1/'+resource,data);
+ const b1=await create('branches',{name:'Acceptance A',address:'QA'}),b2=await create('branches',{name:'Acceptance B',address:'QA'});
+ const room1=await create('rooms',{name:'R1',branchId:b1.id,capacity:10}),room2=await create('rooms',{name:'R2',branchId:b2.id,capacity:10});
+ const subject=await create('subjects',{name:'Acceptance math'});
+ const course=await create('courses',{name:'QA course',subjectId:subject.id,level:'9'});
+ const otherTeacher=await post('/api/users',{username:'qa_teacher',email:'qa_teacher@example.com',password:'qa-password123',role:'teacher',status:'active'});
+ const a=await create('classes',{name:'Class A',branchId:b1.id,courseId:course.id,teacherId:teacher.user.id,capacity:10});
+ const b=await create('classes',{name:'Class B',branchId:b2.id,courseId:course.id,teacherId:otherTeacher.id,capacity:10});
+ for(const [classId,studentId] of [[a.id,'student-1'],[a.id,'student-2'],[b.id,'student-3']])await create('enrollments',{classId,studentId});
+ const inputs={
+  manager:{username:'qa_manager',email:'qa_manager@example.com',password:'qa-password123',role:'manager',status:'active',branchIds:[b1.id]},
+  assistant:{username:'qa_assistant',email:'qa_assistant@example.com',password:'qa-password123',role:'assistant',status:'active',classIds:[a.id]},
+  parent:{username:'qa_parent',email:'qa_parent@example.com',password:'qa-password123',role:'parent',status:'active',studentIds:['student-1']},
+ };
+ const actors={admin,teacher,student};
+ for(const [role,input] of Object.entries(inputs)){await post('/api/users',input);actors[role]=await login(input.username,input.password);}
+ const sessions=[];
+ for(const [group,room,day] of [[a,room1,1],[b,room2,2]])sessions.push(await create('sessions',{classId:group.id,roomId:room.id,topic:'QA attendance',
+  startsAt:new Date(Date.now()+day*86400000).toISOString(),endsAt:new Date(Date.now()+day*86400000+3600000).toISOString()}));
+ for(const [index,session] of sessions.entries()){
+  const path='/api/v1/sessions/'+session.id+'/attendance';
+  const roster=(await call(path,{token:admin.token})).data;
+  await post(path+'/finalize',{...roster,taughtContent:'QA content',entries:roster.entries.map(row=>({...row,status:index?'absent':'present'}))});
+ }
+ const charge=await create('charges',{classId:a.id,studentId:'student-1',description:'QA fee',amount:200,dueDate:'2030-01-01'});
+ await create('charges',{classId:a.id,studentId:'student-2',description:'QA fee',amount:100,dueDate:'2030-01-01'});
+ await create('charges',{classId:b.id,studentId:'student-3',description:'QA fee',amount:300,dueDate:'2030-01-01'});
+ const paid=await post('/api/v1/payments',{chargeId:charge.id,amount:150,method:'cash',reference:'',requestId:'qa-matrix-payment'});
+ const adjusted=await post('/api/v1/charges/'+charge.id+'/adjustments',{revision:paid.revision,delta:-20,reason:'QA discount'});
+ await post('/api/v1/payments/'+adjusted.payments[0].id+'/refunds',{amount:30,reason:'QA refund',requestId:'qa-matrix-refund'});
+ const assignment=await post('/api/v1/assignments',{classId:a.id,title:'QA homework',instructions:'QA',maxScore:10,allowLate:false,allowResubmit:true,
+  dueAt:new Date(Date.now()+86400000).toISOString()},teacher.token);
+ const hw='/api/v1/assignments/'+assignment.id;
+ await post(hw+'/publish',{},teacher.token);
+ const draft=await post(hw+'/submission',{revision:0,content:'Private submitted work',files:[]},student.token,'PUT');
+ const submitted=await post(hw+'/submission/submit',{revision:draft.revision,requestId:'qa-matrix-submit'},student.token);
+ const gradePath='/api/v1/submissions/'+submitted.id+'/grade';
+ await post(gradePath,{versionId:submitted.versions[0].id,gradeRevision:0,score:8,feedback:'Draft feedback',publish:false},teacher.token);
+ for(const actor of Object.values(actors)){
+  const r=await call('/api/v1/reports/learning',{token:actor.token});assert.equal(r.status,200,r.message);
+  assert.equal(r.data.homework[0].score,null);
+  assert.equal(JSON.stringify(r.data).includes('Private submitted work'),false);
+  assert.equal(JSON.stringify(r.data).includes('Draft feedback'),false);
+ }
+ await post(gradePath,{versionId:submitted.versions[0].id,gradeRevision:1,score:9,feedback:'Published',publish:true},teacher.token);
+ await restart();
+ const expectedAttendance={admin:3,manager:2,teacher:2,assistant:2,parent:1,student:1};
+ const expectedDebt={admin:460,manager:160,parent:60,student:60};
+ for(const [role,actor] of Object.entries(actors)){
+  const r=await call('/api/v1/reports/attendance',{token:actor.token});assert.equal(r.status,200,r.message);
+  assert.equal(r.data.summary.total,expectedAttendance[role],role);
+  assert.equal((await call('/api/v1/reports/learning',{token:actor.token})).data.homework[0].score,9,role);
+  const finance=await call('/api/v1/reports/finance',{token:actor.token});
+  if(['teacher','assistant'].includes(role))assert.equal(finance.status,403,role);
+  else {assert.equal(finance.status,200,finance.message);assert.equal(finance.data.summary.balance,expectedDebt[role],role);}
+  if(role!=='admin')assert.equal((await call('/api/v1/reports/attendance?classId='+b.id,{token:actor.token})).status,404,role);
+  const deliveries=await call('/api/v1/notifications/deliveries',{token:actor.token});
+  assert.equal(deliveries.status,200);
+  if(['teacher','assistant','parent','student'].includes(role))assert.ok(deliveries.data.list.every(row=>row.recipientId===actor.user.id));
+  if(role==='manager')assert.ok(deliveries.data.list.every(row=>row.event.branchId===b1.id));
+ }
+ const oldInbox=(await call('/api/v1/notifications',{token:actors.parent.token})).data;
+ assert.ok(oldInbox.length>0);
+ await post('/api/users/'+actors.parent.user.id,{...inputs.parent,password:'',studentIds:[]},admin.token,'PUT');
+ assert.equal((await call('/api/v1/reports/options',{token:actors.parent.token})).status,401);
+ const parentAgain=await login(inputs.parent.username,inputs.parent.password);
+ assert.equal((await call('/api/v1/reports/attendance',{token:parentAgain.token})).data.entries.length,0);
+ assert.equal((await call('/api/v1/notifications',{token:parentAgain.token})).data.length,0);
+ assert.equal((await call('/api/v1/notifications/'+oldInbox[0].id+'/read',{token:parentAgain.token,method:'POST',data:{}})).status,404);
+});
