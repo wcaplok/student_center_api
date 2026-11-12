@@ -2,7 +2,7 @@ import { tmpdir } from 'node:os';
 import { initialState } from '../src/infrastructure/database/initial-state.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, unlinkSync, rmdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -146,7 +146,7 @@ test('student migration preserves legacy snapshots, ordering and backup data; ro
   t.after(() => db.close());
   assert.deepEqual(await db.run(() => db.state), original);
   const stored = (await client.query(`SELECT payload, storage_version FROM "${schema}".app_state`)).rows[0];
-  assert.equal(stored.storage_version, 3); assert.deepEqual(stored.payload.students, []);
+  assert.equal(stored.storage_version, 4); assert.deepEqual(stored.payload.students, []);
   assert.equal((await client.query(`SELECT count(*) FROM "${schema}".students`)).rows[0].count, '8');
   const { readPostgresSnapshot } = await import('../src/infrastructure/database/postgres-students.mjs');
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -287,7 +287,9 @@ test('storage v2 upgrades search metadata atomically without changing portable p
     // Recreate the previously released v2 layout, including its extraction guard.
     await client.query('BEGIN');
     await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
-    await client.query(`UPDATE "${options.schema}".app_state SET storage_version = 2`);
+    await client.query(`DROP TABLE "${options.schema}".auth_sessions`);
+    await client.query(`DROP TABLE "${options.schema}".accounts`);
+    await client.query(`UPDATE "${options.schema}".app_state SET storage_version = 2, payload = $1::jsonb`, [JSON.stringify({ ...seed, students: [] })]);
     await client.query(`ALTER TABLE "${options.schema}".app_state ADD CONSTRAINT students_extracted CHECK (storage_version=2 AND payload -> 'students' = '[]'::jsonb)`);
     await client.query(`ALTER TABLE "${options.schema}".students DROP COLUMN search_values`);
     await client.query('COMMIT');
@@ -296,7 +298,78 @@ test('storage v2 upgrades search metadata atomically without changing portable p
       assert.deepEqual(await upgraded.run(() => upgraded.state), seed);
       const result = await upgraded.run(() => upgraded.studentReader.list({ scopeIds: null, search: 'nguyễn', status: '', major: '', current: 1, pageSize: 10 }), { studentReadsOnly: true });
       assert.equal(result.total, 1); assert.equal(result.list[0].id, 'student-1');
-      assert.equal((await client.query(`SELECT storage_version FROM "${options.schema}".app_state`)).rows[0].storage_version, 3);
+      assert.equal((await client.query(`SELECT storage_version FROM "${options.schema}".app_state`)).rows[0].storage_version, 4);
     } finally { await upgraded.close(); }
   } finally { await client.end(); }
+});
+
+test('v3 identity extraction preserves sessions, guards constraints and revokes a migrated login across APIs', enabled, async t => {
+  const seed = initialState(null, {});
+  const admin = seed.users.find(user => user.role === 'admin');
+  const teacher = seed.users.find(user => user.role === 'teacher');
+  const token = 'a'.repeat(64), teacherToken = 'b'.repeat(64);
+  const digest = value => createHash('sha256').update(value).digest('hex');
+  seed.sessions = [{ key: digest(token), userId: admin.id, expiresAt: Date.now() + 600000 }, { key: digest(teacherToken), userId: teacher.id, expiresAt: Date.now() + 600000 }];
+  seed.center = { counter: 0 };
+  const { db, options } = await fixture(t, () => structuredClone(seed));
+  await db.close();
+  const client = new pg.Client({ connectionString: options.connectionString }); await client.connect();
+  const servers = [];
+  try {
+    await client.query('BEGIN');
+    await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
+    await client.query(`DROP TABLE "${options.schema}".auth_sessions`);
+    await client.query(`DROP TABLE "${options.schema}".accounts`);
+    await client.query(`UPDATE "${options.schema}".app_state SET storage_version=3, payload=$1::jsonb`, [JSON.stringify({ ...seed, students: [] })]);
+    await client.query(`ALTER TABLE "${options.schema}".app_state ADD CONSTRAINT students_extracted CHECK (storage_version=3 AND payload -> 'students'='[]'::jsonb)`);
+    await client.query('COMMIT');
+    const migrated = await openPostgresDatabase(options);
+    const other = await openPostgresDatabase(options);
+    try {
+      assert.deepEqual(await migrated.run(() => migrated.state), seed);
+      const raw = (await client.query(`SELECT payload,storage_version FROM "${options.schema}".app_state`)).rows[0];
+      assert.equal(raw.storage_version, 4); assert.deepEqual(raw.payload.users, []); assert.deepEqual(raw.payload.sessions, []);
+      const persisted = (await client.query(`SELECT key, user_id, expires_at, profile FROM "${options.schema}".auth_sessions ORDER BY position`)).rows;
+      assert.deepEqual(persisted.map(row => row.profile), seed.sessions);
+      assert.ok(!JSON.stringify(persisted).includes(token));
+      await assert.rejects(migrated.run(() => { migrated.state.users[1].username = 'ADMIN'; migrated.state.students[0].notes = 'Must roll back'; migrated.save(); }), error => error.code === '23505');
+      assert.deepEqual(await migrated.run(() => migrated.state), seed);
+      await assert.rejects(migrated.run(() => { migrated.state.users = migrated.state.users.filter(user => user.id !== teacher.id); migrated.state.center.counter = 99; migrated.save(); }), error => error.code === '23503');
+      assert.deepEqual(await migrated.run(() => migrated.state), seed);
+      for (const database of [migrated, other]) {
+        const server = createApplication({ database }); servers.push(server);
+        server.listen(0, '127.0.0.1'); await once(server, 'listening');
+      }
+      const request = (index, path, input, authToken = token) => fetch(`http://127.0.0.1:${servers[index].address().port}${path}`, { method: input ? 'POST' : 'GET', headers: { authorization: 'Bearer ' + authToken, 'content-type': 'application/json' }, ...(input ? { body: JSON.stringify(input) } : {}) });
+      assert.equal((await request(0, '/api/auth/me')).status, 200);
+      assert.equal((await request(1, '/api/auth/me', undefined, teacherToken)).status, 200);
+      assert.equal((await request(1, '/api/auth/change-password', { oldPassword: '123456', newPassword: 'new-qa-password' })).status, 200);
+      assert.equal((await request(0, '/api/auth/me')).status, 401);
+      assert.equal((await request(0, '/api/auth/me', undefined, teacherToken)).status, 200);
+      assert.equal((await client.query(`SELECT count(*) FROM "${options.schema}".auth_sessions WHERE user_id=$1`, [admin.id])).rows[0].count, '0');
+      assert.equal((await request(1, '/api/auth/logout', {}, teacherToken)).status, 200);
+      assert.equal((await request(0, '/api/auth/me', undefined, teacherToken)).status, 401);
+    } finally {
+      for (const server of servers) { server.closeAllConnections(); server.close(); await server.databaseClosed; }
+      await migrated.close(); await other.close();
+    }
+  } finally { await client.end(); }
+});
+
+test('invalid legacy identities abort migration without changing the original snapshot', enabled, async t => {
+  for (const scenario of ['username', 'orphan-session', 'duplicate-session']) {
+    await t.test(scenario, async child => {
+      const original = initialState(null, {});
+      if (scenario === 'username') original.users[1].username = 'ADMIN';
+      else {
+        original.sessions = [{ key: 'synthetic-hash', userId: scenario === 'orphan-session' ? 'missing-account' : original.users[0].id, expiresAt: Date.now() + 60000 }];
+        if (scenario === 'duplicate-session') original.sessions.push({ ...original.sessions[0] });
+      }
+      const { client, schema, options } = await legacyFixture(child, original);
+      await assert.rejects(openPostgresDatabase(options));
+      assert.deepEqual((await client.query(`SELECT payload FROM "${schema}".app_state`)).rows[0].payload, original);
+      assert.equal((await client.query('SELECT to_regclass($1) AS name', [`"${schema}".accounts`])).rows[0].name, null);
+      assert.equal((await client.query('SELECT to_regclass($1) AS name', [`"${schema}".auth_sessions`])).rows[0].name, null);
+    });
+  }
 });

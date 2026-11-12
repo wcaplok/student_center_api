@@ -11,7 +11,7 @@ import { readSnapshot } from '../src/infrastructure/database/snapshot.mjs';
 import { openPostgresDatabase } from '../src/infrastructure/database/postgres.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const state = () => ({ users: [{ id: 'user-qa', passwordHash: 'synthetic-hash' }], students: [{ id: 'student-qa' }], sessions: [{ tokenHash: 'old-session' }], center: { invoices: [{ id: 'invoice-qa', amount: 250000 }], submissions: [{ id: 'submission-qa', attachment: 'synthetic-content' }] } });
+const state = () => ({ users: [{ id: 'user-qa', passwordHash: 'synthetic-hash' }], students: [{ id: 'student-qa' }], sessions: [{ key: 'old-session', userId: 'user-qa', expiresAt: 4102444800000 }], center: { invoices: [{ id: 'invoice-qa', amount: 250000 }], submissions: [{ id: 'submission-qa', attachment: 'synthetic-content' }] } });
 function cli(script, args, env = {}) {
   return spawnSync(process.execPath, [join(root, 'scripts', script), ...args], { cwd: root, encoding: 'utf8', env: { ...process.env, DATABASE_URL: '', ...env } });
 }

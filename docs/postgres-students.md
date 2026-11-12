@@ -38,3 +38,5 @@ Move accounts/sessions and domain entities into explicit relational tables, then
 Final default SQLite run: 58 passed / 9 PostgreSQL-only skipped (67 total).
 
 Current follow-up: storage v3 adds SQL student queries and derived search metadata. See [SQL query guide](postgres-student-queries.md); the v2 descriptions above record the previous stage.
+
+Current storage version v4 also extracts accounts and authentication sessions: [identity guide](postgres-identity.md).

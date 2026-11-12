@@ -171,3 +171,5 @@ Operations probes, request logging and local load smoke: [guide](docs/operations
 PostgreSQL storage v2 migration and compatibility: [student normalization guide](docs/postgres-students.md).
 
 SQL student pagination, scope and storage v3 upgrade: [guide](docs/postgres-student-queries.md).
+
+Account/session table migration and storage v4 recovery: [identity guide](docs/postgres-identity.md).

@@ -27,3 +27,5 @@ The portable backup exporter supports storage v1/v2/v3 and still uses a repeatab
 - Previous local storage-v2 sample was 47.91 requests/sec / p95 582.33 ms. These short samples are not a controlled database benchmark or a production SLA. They include expected denied writes and exclude startup/login/verification. There is no representative sustained, multi-host or upload/quiz/payment workload yet.
 
 Next: normalize accounts/sessions, introduce more scoped repositories, then redesign transaction boundaries before reducing the global lock. UI/mobile and external notification/payment integrations are unchanged.
+
+Current storage version is v4 after [identity extraction](postgres-identity.md). SQL student read behavior described above is retained.

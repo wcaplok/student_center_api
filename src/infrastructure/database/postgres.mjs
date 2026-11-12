@@ -1,3 +1,4 @@
+import { createIdentityTables, readIdentity, writeIdentity } from './postgres-identity.mjs';
 import { prepareStudentSearch, queryStudentList, queryStudentById } from './postgres-student-queries.mjs';
 import { createStudentTable, readStudents, writeStudents } from './postgres-students.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -66,7 +67,7 @@ export async function openPostgresDatabase({
     await client.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS storage_version SMALLINT NOT NULL DEFAULT 1`);
     const migration = await client.query(`SELECT payload, storage_version FROM ${table} WHERE id = 1 FOR UPDATE`);
     const row = migration.rows[0];
-    if (![1, 2, 3].includes(row.storage_version)) throw new Error('Unsupported PostgreSQL storage version');
+    if (![1, 2, 3, 4].includes(row.storage_version)) throw new Error('Unsupported PostgreSQL storage version');
     await createStudentTable(client, schema);
     await prepareStudentSearch(client, schema);
     if (row.storage_version === 1) {
@@ -76,12 +77,18 @@ export async function openPostgresDatabase({
       await writeStudents(client, schema, [], state.students);
       await client.query(`UPDATE ${table} SET payload = jsonb_set(payload, '{students}', '[]'::jsonb), storage_version = 2 WHERE id = 1`);
     }
+    if (row.storage_version < 4) {
+      await createIdentityTables(client, schema);
+      const occupied = await client.query(`SELECT 1 FROM "${schema}".accounts UNION ALL SELECT 1 FROM "${schema}".auth_sessions LIMIT 1`);
+      if (occupied.rowCount) throw new Error('Identity migration target is not empty');
+      await writeIdentity(client, schema, { users: [], sessions: [] }, validateSnapshot(row.payload));
+    } else await readIdentity(client, schema);
     const constraint = await client.query('SELECT 1 FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2', [table, 'students_extracted']);
-    if (row.storage_version !== 3) {
+    if (row.storage_version !== 4) {
       if (constraint.rowCount) await client.query(`ALTER TABLE ${table} DROP CONSTRAINT students_extracted`);
-      await client.query(`UPDATE ${table} SET storage_version = 3 WHERE id = 1`);
+      await client.query(`UPDATE ${table} SET storage_version = 4, payload = jsonb_set(jsonb_set(payload, '{users}', '[]'::jsonb), '{sessions}', '[]'::jsonb) WHERE id = 1`);
     }
-    if (row.storage_version !== 3 || !constraint.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT students_extracted CHECK (storage_version = 3 AND payload -> 'students' = '[]'::jsonb)`);
+    if (row.storage_version !== 4 || !constraint.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT students_extracted CHECK (storage_version = 4 AND payload -> 'students' = '[]'::jsonb AND payload -> 'users' = '[]'::jsonb AND payload -> 'sessions' = '[]'::jsonb)`);
     await client.query('COMMIT');
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {});
@@ -106,17 +113,20 @@ export async function openPostgresDatabase({
         await connection.query('BEGIN');
         const result = await connection.query(`SELECT payload, storage_version FROM ${table} WHERE id = 1 FOR UPDATE`);
         if (!result.rowCount) throw new Error('Application data is missing');
-        if (result.rows[0].storage_version !== 3) throw new Error('Unsupported PostgreSQL storage version');
+        if (result.rows[0].storage_version !== 4) throw new Error('Unsupported PostgreSQL storage version');
         const studentRows = studentReadsOnly ? [] : await readStudents(connection, schema, true);
         const students = studentRows.map(row => row.profile);
-        const current = { state: validateSnapshot({ ...result.rows[0].payload, students }), dirty: false, connection, studentReadsOnly };
+        const identity = await readIdentity(connection, schema);
+        const beforeIdentity = structuredClone(identity);
+        const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly };
         if (studentReadsOnly) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
         const beforeStudents = structuredClone(students);
         const value = await storage.run(current, work);
         if (current.dirty) {
           validateSnapshot(current.state);
           await writeStudents(connection, schema, beforeStudents, current.state.students, studentRows);
-          await connection.query(`UPDATE ${table} SET payload = $1::jsonb, revision = revision + 1 WHERE id = 1`, [JSON.stringify({ ...current.state, students: [] })]);
+          await writeIdentity(connection, schema, beforeIdentity, current.state);
+          await connection.query(`UPDATE ${table} SET payload = $1::jsonb, revision = revision + 1 WHERE id = 1`, [JSON.stringify({ ...current.state, students: [], users: [], sessions: [] })]);
         }
         await connection.query('COMMIT');
         return value;

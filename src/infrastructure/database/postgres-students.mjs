@@ -1,3 +1,4 @@
+import { readIdentity } from './postgres-identity.mjs';
 import { studentSearchValues } from './postgres-student-queries.mjs';
 import { isDeepStrictEqual } from 'node:util';
 // Transitional relational student store. Other domains still use app_state.
@@ -70,7 +71,8 @@ export async function readPostgresSnapshot(client, schema = 'public') {
   if (!result.rows.length) throw Error('No application data');
   const row = result.rows[0];
   const version = Number(row.storage_version || 1);
-  if (![1, 2, 3].includes(version)) throw Error('Unsupported PostgreSQL storage version');
+  if (![1, 2, 3, 4].includes(version)) throw Error('Unsupported PostgreSQL storage version');
   if (version >= 2) row.payload.students = await readStudents(client, schema);
+  if (version >= 4) Object.assign(row.payload, await readIdentity(client, schema));
   return row.payload;
 }

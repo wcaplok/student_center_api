@@ -114,3 +114,10 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Full PostgreSQL 69/69; final targeted storage/query suite 10/10. Parity case compares 96 HTTP responses with SQLite, checks no hydration and blocks writes in query mode.
 - [x] Isolated mixed load: 2000 students / 500 requests / 20 workers, 0 unexpected failures, 100 creates preserved; race 1 success / 9 conflicts. Local p95 262.65 ms, 107.67 req/sec; no production SLA inferred.
 - [ ] Next: accounts/sessions normalization and scoped repositories for other workflows before redesigning global transaction locking. Production migration, sustained workload and external integrations remain pending. Guide: API docs/postgres-student-queries.md.
+
+## PG-IDENTITY-01 — 2026-11-12
+- [x] accounts/auth_sessions row storage with case-insensitive username uniqueness, hashed session key, typed expiry and deferred account foreign key; original profiles/links/order retained.
+- [x] Transactional v1/v2/v3 -> v4 migration and v1-v4 portable backup reconstruction. Duplicate/malformed/orphan identities abort migration without partial source changes. Valid migrated sessions remain valid; restore still revokes sessions.
+- [x] PostgreSQL 74/74 including nested invalid-identity cases, six-role acceptance, migrated-token cross-instance password/logout revocation and backup/restore. SQLite default 58 passed / 13 PostgreSQL-only skipped.
+- [x] Mixed load 2000 students / 500 requests / 20 workers: 0 unexpected failures, all 100 creates retained, race 1 success / 9 conflicts; local p95 307.55 ms / 87.99 req/sec, no performance improvement or production SLA claimed.
+- [ ] Next: indexed session/account lookup on appropriate read paths to avoid hydrating all identities; then further domain repositories and transaction-boundary redesign. Global lock and center snapshot remain. Production migration/acceptance pending. Guide: API docs/postgres-identity.md.
