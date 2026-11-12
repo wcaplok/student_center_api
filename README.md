@@ -167,3 +167,5 @@ See [the HTTP acceptance matrix](docs/acceptance.md) for six-role coverage, repr
 Use db:backup/db:restore with private paths outside the repository. See [backup/restore operations and validation limits](docs/backup-restore.md). Restore never overwrites an existing target and revokes old sessions.
 
 Operations probes, request logging and local load smoke: [guide](docs/operations.md).
+
+PostgreSQL storage v2 migration and compatibility: [student normalization guide](docs/postgres-students.md).

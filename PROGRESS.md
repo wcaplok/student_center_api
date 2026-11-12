@@ -100,3 +100,11 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] Two API instances, 2000 students, 500 mixed requests / 20 workers: 0 unexpected errors, 100 acknowledged creates preserved after reopening storage; duplicate race 1 success / 9 conflicts.
 - [x] 72.10 requests/sec, p95 372.12 ms in this single local sample. Scope/denied-write assertions retain existing Admin/Teacher/Student policy. Default regression: 58 pass / 5 PostgreSQL-only skipped.
 - [ ] Next: plan normalized PostgreSQL persistence around the current single-snapshot lock, add workflow-specific concurrent fee/attendance/quiz workloads; sustained load and production monitoring remain pending. Evidence/limits: API docs/postgres-load.md.
+
+## PG-NORMALIZE-01 — 2026-11-12
+- [x] First relational step: per-student PostgreSQL rows, unique code/lower-email keys, preserved profile fields/order, transactional legacy migration with storage_version=2; other domains remain snapshot-backed.
+- [x] Adapter compatibility retains API and six-role backend policy. Changed-row writes and gapped ranks avoid rewriting unrelated profiles on normal prepend/insertion. Global app_state lock and full student hydration remain.
+- [x] Export reconstructs v1/v2 logical snapshots; v2 backup uses repeatable-read across tables. Migration/constraint failures roll back atomically; no production migration performed.
+- [x] PostgreSQL full suite 67/67; final targeted migration/storage suite 8/8. Load: 2000 students, 500 requests / 20 workers, 0 unexpected failures; 100 creates preserved; duplicate race 1 success / 9 conflicts. Local p95 582.33 ms / 47.91 req/sec; no speedup over earlier snapshot baseline claimed.
+- [ ] Next: scoped SQL repositories/pagination and normalize accounts/sessions before changing global transaction locking. Other workflow tables/foreign keys, production upgrade rehearsal and sustained workloads remain pending. Upgrade/rollback and evidence: API docs/postgres-students.md.
+- Final SQLite regression: 58 passed / 9 PostgreSQL-only skipped (67 total).

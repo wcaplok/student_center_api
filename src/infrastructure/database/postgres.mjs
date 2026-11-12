@@ -1,3 +1,4 @@
+import { createStudentTable, readStudents, writeStudents } from './postgres-students.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { initialState } from './initial-state.mjs';
 import pg from 'pg';
@@ -61,6 +62,20 @@ export async function openPostgresDatabase({
       const state = validateSnapshot(await initialStateFactory());
       await client.query(`INSERT INTO ${table} (id, payload) VALUES (1, $1::jsonb)`, [JSON.stringify(state)]);
     }
+    await client.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS storage_version SMALLINT NOT NULL DEFAULT 1`);
+    const migration = await client.query(`SELECT payload, storage_version FROM ${table} WHERE id = 1 FOR UPDATE`);
+    const row = migration.rows[0];
+    if (![1, 2].includes(row.storage_version)) throw new Error('Unsupported PostgreSQL storage version');
+    await createStudentTable(client, schema);
+    if (row.storage_version === 1) {
+      const existingStudents = await client.query(`SELECT id FROM "${schema}".students LIMIT 1`);
+      if (existingStudents.rowCount) throw new Error('Student migration target is not empty');
+      const state = validateSnapshot(row.payload);
+      await writeStudents(client, schema, [], state.students);
+      await client.query(`UPDATE ${table} SET payload = jsonb_set(payload, '{students}', '[]'::jsonb), storage_version = 2 WHERE id = 1`);
+    }
+    const constraint = await client.query('SELECT 1 FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2', [table, 'students_extracted']);
+    if (!constraint.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT students_extracted CHECK (storage_version = 2 AND payload -> 'students' = '[]'::jsonb)`);
     await client.query('COMMIT');
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {});
@@ -76,13 +91,18 @@ export async function openPostgresDatabase({
       const connection = await pool.connect();
       try {
         await connection.query('BEGIN');
-        const result = await connection.query(`SELECT payload FROM ${table} WHERE id = 1 FOR UPDATE`);
+        const result = await connection.query(`SELECT payload, storage_version FROM ${table} WHERE id = 1 FOR UPDATE`);
         if (!result.rowCount) throw new Error('Application data is missing');
-        const current = { state: validateSnapshot(result.rows[0].payload), dirty: false };
+        if (result.rows[0].storage_version !== 2) throw new Error('Unsupported PostgreSQL storage version');
+        const studentRows = await readStudents(connection, schema, true);
+        const students = studentRows.map(row => row.profile);
+        const current = { state: validateSnapshot({ ...result.rows[0].payload, students }), dirty: false };
+        const beforeStudents = structuredClone(students);
         const value = await storage.run(current, work);
         if (current.dirty) {
           validateSnapshot(current.state);
-          await connection.query(`UPDATE ${table} SET payload = $1::jsonb, revision = revision + 1 WHERE id = 1`, [JSON.stringify(current.state)]);
+          await writeStudents(connection, schema, beforeStudents, current.state.students, studentRows);
+          await connection.query(`UPDATE ${table} SET payload = $1::jsonb, revision = revision + 1 WHERE id = 1`, [JSON.stringify({ ...current.state, students: [] })]);
         }
         await connection.query('COMMIT');
         return value;

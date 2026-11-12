@@ -119,3 +119,103 @@ test('two HTTP APIs share PostgreSQL sessions and report write failure before se
     }
   }
 });
+
+async function legacyFixture(t, state) {
+  const schema = 'migration_' + randomUUID().replaceAll('-', '');
+  const client = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
+  await client.connect();
+  t.after(async () => { try { await client.query(`DROP SCHEMA "${schema}" CASCADE`); } finally { await client.end(); } });
+  await client.query(`CREATE SCHEMA "${schema}"`);
+  await client.query(`CREATE TABLE "${schema}".app_state (id SMALLINT PRIMARY KEY, revision BIGINT NOT NULL DEFAULT 0, payload JSONB NOT NULL)`);
+  await client.query(`INSERT INTO "${schema}".app_state (id, payload) VALUES (1, $1)`, [JSON.stringify(state)]);
+  return { client, schema, options: { connectionString: process.env.TEST_DATABASE_URL, schema } };
+}
+
+test('student migration preserves legacy snapshots, ordering and backup data; row changes and failures are atomic', enabled, async t => {
+  const original = initialState(null, {});
+  original.students[0].customLegacy = { retained: true };
+  original.center = { history: [{ studentId: original.students[0].id }], counter: 0 };
+  original.sessions = [{ userId: original.users[0].id, key: 'legacy-key', expiresAt: Date.now() + 60000 }];
+  const { client, schema, options } = await legacyFixture(t, original);
+  const legacyReader = await import('../src/infrastructure/database/postgres-students.mjs');
+  await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  assert.deepEqual(await legacyReader.readPostgresSnapshot(client, schema), original);
+  await client.query('COMMIT');
+  const db = await openPostgresDatabase(options);
+  t.after(() => db.close());
+  assert.deepEqual(await db.run(() => db.state), original);
+  const stored = (await client.query(`SELECT payload, storage_version FROM "${schema}".app_state`)).rows[0];
+  assert.equal(stored.storage_version, 2); assert.deepEqual(stored.payload.students, []);
+  assert.equal((await client.query(`SELECT count(*) FROM "${schema}".students`)).rows[0].count, '8');
+  const { readPostgresSnapshot } = await import('../src/infrastructure/database/postgres-students.mjs');
+  await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  assert.deepEqual(await readPostgresSnapshot(client, schema), original);
+  await client.query('COMMIT');
+  await assert.rejects(db.run(() => {
+    db.state.students[1].email = db.state.students[0].email.toUpperCase();
+    db.state.center.counter = 99; db.save();
+  }), error => error.code === '23505');
+  assert.deepEqual(await db.run(() => db.state), original);
+  const expected = structuredClone(original);
+  expected.students.shift(); expected.students.reverse(); expected.students[0].notes = 'Persisted edit';
+  await db.run(() => { db.state.students = structuredClone(expected.students); db.save(); });
+  await db.close();
+  const reopened = await openPostgresDatabase(options);
+  try { assert.deepEqual(await reopened.run(() => reopened.state), expected); }
+  finally { await reopened.close(); }
+});
+
+test('invalid legacy duplicates roll back student migration without changing the source', enabled, async t => {
+  const original = initialState(null, {});
+  original.students[1].studentCode = original.students[0].studentCode;
+  const { client, schema, options } = await legacyFixture(t, original);
+  await assert.rejects(openPostgresDatabase(options), error => error.code === '23505');
+  assert.deepEqual((await client.query(`SELECT payload FROM "${schema}".app_state`)).rows[0].payload, original);
+  assert.equal((await client.query('SELECT to_regclass($1) AS name', [`"${schema}".students`])).rows[0].name, null);
+  assert.equal((await client.query('SELECT count(*) FROM information_schema.columns WHERE table_schema=$1 AND table_name=$2 AND column_name=$3', [schema, 'app_state', 'storage_version'])).rows[0].count, '0');
+});
+
+test('repeatable-read backup keeps student rows consistent with metadata during a concurrent commit', enabled, async t => {
+  const original = initialState(null, {});
+  original.center = { counter: 0 };
+  const { db, options } = await fixture(t, () => original);
+  const client = new pg.Client({ connectionString: options.connectionString });
+  await client.connect();
+  const query = client.query.bind(client);
+  try {
+    const before = (await query(`SELECT id, xmin::text AS version FROM "${options.schema}".students ORDER BY id`)).rows;
+    await db.run(() => { db.state.center.counter = 1; db.save(); });
+    assert.deepEqual((await query(`SELECT id, xmin::text AS version FROM "${options.schema}".students ORDER BY id`)).rows, before);
+    const expected = structuredClone(original); expected.center.counter = 1;
+    await query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    client.query = async (...args) => {
+      const result = await query(...args);
+      if (args[0].includes('to_jsonb(app_state)')) await db.run(() => {
+        db.state.center.counter = 2; db.state.students[0].notes = 'Committed during backup'; db.save();
+      });
+      return result;
+    };
+    const { readPostgresSnapshot } = await import('../src/infrastructure/database/postgres-students.mjs');
+    assert.deepEqual(await readPostgresSnapshot(client, options.schema), expected);
+    await query('COMMIT');
+    assert.equal(await db.run(() => db.state.center.counter), 2);
+    assert.equal(await db.run(() => db.state.students[0].notes), 'Committed during backup');
+  } finally { await query('ROLLBACK'); await client.end(); }
+});
+
+test('prepending and inserting students preserve existing row versions and exact list order', enabled, async t => {
+  const original = initialState(null, {});
+  const { db, options } = await fixture(t, () => original);
+  const client = new pg.Client({ connectionString: options.connectionString });
+  await client.connect();
+  try {
+    const versions = async () => (await client.query(`SELECT id, xmin::text AS version FROM "${options.schema}".students WHERE id LIKE 'student-%' ORDER BY id`)).rows;
+    const before = await versions();
+    const expected = structuredClone(original.students);
+    expected.unshift({ ...expected[0], id: 'prepended', studentCode: 'PREPEND', email: 'prepend@example.invalid' });
+    expected.splice(4, 0, { ...expected[0], id: 'inserted', studentCode: 'INSERT', email: 'insert@example.invalid' });
+    await db.run(() => { db.state.students = structuredClone(expected); db.save(); });
+    assert.deepEqual(await versions(), before);
+    assert.deepEqual(await db.run(() => db.state.students), expected);
+  } finally { await client.end(); }
+});

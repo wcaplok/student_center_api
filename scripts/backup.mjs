@@ -1,3 +1,4 @@
+import { readPostgresSnapshot } from '../src/infrastructure/database/postgres-students.mjs';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -11,7 +12,7 @@ try {
   let state;
   if (process.env.DATABASE_URL) {
    const client = new pg.Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000});
-   try { await client.connect(); const result=await client.query('SELECT payload FROM public.app_state WHERE id=1'); if(!result.rows.length)throw Error('No application data'); state=result.rows[0].payload; } finally { await client.end(); }
+   try { await client.connect(); await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'); state=await readPostgresSnapshot(client); await client.query('COMMIT'); } finally { await client.end(); }
   } else state=readSnapshot(resolve(process.env.DATA_FILE || 'data/database.sqlite'));
   writeFileSync(resolve(file),JSON.stringify(state),{flag:'wx',mode:0o600});
   console.log('Backup written. Contains private data; keep outside Git.');
