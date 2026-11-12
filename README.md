@@ -161,3 +161,7 @@ Scoped read-only attendance, published learning results and current tuition debt
 ## Acceptance evidence
 
 See [the HTTP acceptance matrix](docs/acceptance.md) for six-role coverage, reproducible checks and production/browser checks still outstanding.
+
+## Backup and recovery
+
+Use db:backup/db:restore with private paths outside the repository. See [backup/restore operations and validation limits](docs/backup-restore.md). Restore never overwrites an existing target and revokes old sessions.

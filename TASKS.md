@@ -78,3 +78,8 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Parent mark-all-read không đổi badge của Student; Teacher truy cập trực tiếp finance bị chặn.
 - [x] Reports 390×844 không tràn ngang document; thử 503 options và Refresh phục hồi.
 - [ ] QA-03: Browser toàn bộ CRUD, upload/camera, quiz mất mạng, nhiều thiết bị và kiểm thử tải; không gộp với smoke QA-02.
+
+## OPS-BACKUP-01 — MVP 2026-11-12
+- [x] Backup CLI and restore to a new SQLite file, no overwrite, validate snapshot, revoke sessions.
+- [x] Synthetic SQLite round-trip and overwrite rejection verified; temporary files removed.
+- [ ] PostgreSQL export/restore rehearsal, encrypted backup storage, retention/scheduling and deployment recovery drill remain pending.
