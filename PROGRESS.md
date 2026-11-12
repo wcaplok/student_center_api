@@ -130,3 +130,10 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - Added local start/stop/status and ensure before npm/yarn dev/start. No Windows service or login task; normal API startup starts the private cluster when selected. Existing port-5432 service is unchanged.
 - This is an actual authorized local data migration, not a QA-only rehearsal or production/external-server deployment. Operational guide: API docs/local-postgres.md. Final runtime verification is recorded in PROGRESS.
 - Final local runtime verification: database stop/auto-start and persistent state/export comparison passed; live API health, administrator login, scoped student reads and PostgreSQL-backed logout passed. API and local cluster left running. Default regression passed; private configuration/backups excluded from Git.
+
+## PG-AUTH-QUERY-01 — 2026-11-12
+- [x] Exact hashed-session-key/account SQL lookup for GET auth/me and student list/profile reads; at most one identity hydrated, with unchanged expiry/status/scope enforcement. No auth cache or client-controlled scope.
+- [x] Shared session-key parser, read-only save guard and disabled student hydration; login/mutations/other workflows retain full-state transactions. Storage v4 and local PostgreSQL configuration unchanged.
+- [x] PostgreSQL 75/75; SQLite 58 pass / 14 PostgreSQL-only skip. Dedicated 104-account/session fixture covers invalid/expired/disabled/revoked tokens, cross-instance role/status updates and public response privacy. Local migrated API smoke passed without password resets.
+- [ ] Next: further scoped read repositories and center-entity normalization before changing global transaction locking. Sustained/production acceptance remains pending. Guide: API docs/postgres-auth-queries.md.
+- Mixed-load verification: 2000 students / 500 requests / 20 workers, 0 unexpected failures, 100 creates preserved, race 1 success / 9 conflicts; local p95 250.46 ms / 95.97 req/sec. Sample is not an auth-scaling benchmark or production SLA.

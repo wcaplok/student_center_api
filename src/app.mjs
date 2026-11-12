@@ -1,3 +1,4 @@
+import { sessionKey } from './modules/auth/session-key.mjs';
 import { randomUUID } from 'node:crypto';
 import { handleReports } from './modules/reports/reports.mjs';
 import { createServer } from 'node:http';
@@ -55,6 +56,8 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
       const url = new URL(req.url, 'http://localhost');
       const path = url.pathname;
       const method = req.method;
+      const studentReadsOnly = method === 'GET' && /^\/api\/students(?:\/[^/]+)?$/.test(path);
+      const identityReadsOnly = studentReadsOnly || (method === 'GET' && path === '/api/auth/me');
       let result;
       if (method === 'OPTIONS') result = { status: 204 };
       else if (path === '/api/health/live' && method === 'GET') result = apiResult({ status: 'ok' });
@@ -122,7 +125,7 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
           return handleStudents({ db, user, req, path, method, url, auth });
         }
         fail(404, 'API endpoint not found');
-      }, { studentReadsOnly: method === 'GET' && /^\/api\/students(?:\/[^/]+)?$/.test(path) });
+      }, { studentReadsOnly, identityReadsOnly, sessionKey: identityReadsOnly ? sessionKey(req) : null });
       if (result.status === 204) { res.writeHead(204); res.end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ code: 200, ...result }));

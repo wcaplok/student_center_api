@@ -1,3 +1,4 @@
+import { sessionKey } from './session-key.mjs';
 import { createHash, randomBytes } from 'node:crypto';
 import { fail, readBody, apiResult } from '../../shared/http.mjs';
 import { text } from '../../shared/input.mjs';
@@ -9,10 +10,6 @@ export function createAuth(db) {
   const loginAttempts = new Map();
   const fakeHash = hashPassword(randomBytes(32).toString('hex'));
   const digest = token => createHash('sha256').update(token).digest('hex');
-  const sessionKey = req => {
-    const match = req.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/);
-    return match ? digest(match[1]) : null;
-  };
   const revoke = id => { db.state.sessions = db.state.sessions.filter(session => session.userId !== id); };
   const authorize = req => {
     const key = sessionKey(req);

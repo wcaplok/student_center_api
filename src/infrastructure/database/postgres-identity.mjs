@@ -57,3 +57,13 @@ export async function writeIdentity(client, schema, before, after) {
   [JSON.stringify(sessions.changed.map(row => ({ ...row, key: row.profile.key, user_id: row.profile.userId, expires_at: row.profile.expiresAt })))]);
   if (users.removed.length) await client.query(`DELETE FROM "${schema}".accounts WHERE id = ANY($1::text[])`, [users.removed]);
 }
+
+// Read-only routes need only the account owning this exact hashed session key.
+export async function readIdentityForSession(client, schema, key) {
+  const result = await client.query(`SELECT account.profile AS account, session.profile AS session
+    FROM "${schema}".auth_sessions AS session
+    JOIN "${schema}".accounts AS account ON account.id = session.user_id
+    WHERE session.key = $1`, [key]);
+  const row = result.rows[0];
+  return { users: row ? [row.account] : [], sessions: row ? [row.session] : [] };
+}

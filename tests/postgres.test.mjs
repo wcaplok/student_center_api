@@ -373,3 +373,62 @@ test('invalid legacy identities abort migration without changing the original sn
     });
   }
 });
+
+test('indexed session reads hydrate only the matching identity and observe expiry, disable, role changes and revocation', enabled, async t => {
+  const seed = initialState(null, {});
+  const admin = seed.users.find(user => user.role === 'admin');
+  const student = seed.users.find(user => user.role === 'student');
+  const template = seed.users.find(user => user.role === 'teacher');
+  const digest = value => createHash('sha256').update(value).digest('hex');
+  const token = 'a'.repeat(64), studentToken = 'b'.repeat(64), expired = 'c'.repeat(64), disabled = 'd'.repeat(64);
+  seed.users.push({ ...template, id: 'disabled-account', username: 'disabled', status: 'inactive' });
+  seed.sessions = [
+    { key: digest(token), userId: admin.id, expiresAt: Date.now() + 600000 },
+    { key: digest(studentToken), userId: student.id, expiresAt: Date.now() + 600000 },
+    { key: digest(expired), userId: admin.id, expiresAt: Date.now() - 1000 },
+    { key: digest(disabled), userId: 'disabled-account', expiresAt: Date.now() + 600000 },
+  ];
+  for (let i=0;i<100;i++) {
+    const id='extra-'+i;
+    seed.users.push({ ...template, id, username: 'extra_'+i });
+    seed.sessions.push({ key: digest(id), userId: id, expiresAt: Date.now() + 600000 });
+  }
+  const { db, options } = await fixture(t, () => seed);
+  const other = await openPostgresDatabase(options);
+  t.after(() => other.close());
+  let optimized = 0;
+  const run=db.run.bind(db);
+  db.run=(work, flags)=>run(()=>{
+    if(flags?.identityReadsOnly){
+      optimized++;
+      assert.ok(db.state.users.length<=1); assert.ok(db.state.sessions.length<=1);
+      if(db.state.sessions.length) assert.equal(db.state.sessions[0].key,flags.sessionKey);
+      assert.throws(()=>db.state.students,/hydration is disabled/);
+    }
+    return work();
+  },flags);
+  const server=createApplication({database:db});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  try {
+    const get=async(path, bearer)=>{
+      const response=await fetch(`http://127.0.0.1:${server.address().port}${path}`,{headers:bearer?{authorization:'Bearer '+bearer}:{}});
+      return {status:response.status,body:await response.json()};
+    };
+    const current=await get('/api/auth/me',token);assert.equal(current.status,200);assert.equal(current.body.data.id,admin.id);
+    assert.doesNotMatch(JSON.stringify(current.body),/passwordHash|expiresAt/);
+    assert.equal((await get('/api/students?pageSize=2',token)).body.data.list.length,2);
+    assert.equal((await get('/api/auth/me',studentToken)).body.data.id,student.id);
+    assert.equal((await get('/api/students/me',studentToken)).body.data.id,'student-1');
+    assert.equal((await get('/api/students/student-2',studentToken)).status,403);
+    for(const bearer of [undefined,'malformed',expired,disabled,'f'.repeat(64)])assert.equal((await get('/api/auth/me?userId='+admin.id,bearer)).status,401);
+    assert.equal(optimized,10);
+    await assert.rejects(db.run(()=>db.save(),{identityReadsOnly:true,sessionKey:digest(token)}),/cannot write/);
+    await other.run(()=>{other.state.users.find(user=>user.id===admin.id).role='teacher';other.save();});
+    assert.equal((await get('/api/auth/me',token)).body.data.role,'teacher');
+    await other.run(()=>{other.state.users.find(user=>user.id===admin.id).status='inactive';other.save();});
+    assert.equal((await get('/api/auth/me',token)).status,401);
+    await other.run(()=>{other.state.users.find(user=>user.id===admin.id).status='active';other.state.sessions=other.state.sessions.filter(session=>session.key!==digest(token));other.save();});
+    assert.equal((await get('/api/auth/me',token)).status,401);
+    assert.equal((await get('/api/auth/me',studentToken)).status,200);
+  }finally{server.closeAllConnections();server.close();await server.databaseClosed;}
+});

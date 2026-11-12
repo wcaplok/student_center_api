@@ -128,3 +128,9 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - Stopped the old SQLite API, took a new backup, verified restore, imported into the empty target and compared the full portable payload before switching .env. Original SQLite and previous .env retained privately.
 - Added local start/stop/status and ensure before npm/yarn dev/start. No Windows service or login task; normal API startup starts the private cluster when selected. Existing port-5432 service is unchanged.
 - This is an actual authorized local data migration, not a QA-only rehearsal or production/external-server deployment. Operational guide: API docs/local-postgres.md. Final runtime verification is recorded in PROGRESS.
+
+## PG-AUTH-QUERY-01 — 2026-11-12
+- [x] Exact hashed-session-key/account SQL lookup for GET auth/me and student list/profile reads; at most one identity hydrated, with unchanged expiry/status/scope enforcement. No auth cache or client-controlled scope.
+- [x] Shared session-key parser, read-only save guard and disabled student hydration; login/mutations/other workflows retain full-state transactions. Storage v4 and local PostgreSQL configuration unchanged.
+- [x] PostgreSQL 75/75; SQLite 58 pass / 14 PostgreSQL-only skip. Dedicated 104-account/session fixture covers invalid/expired/disabled/revoked tokens, cross-instance role/status updates and public response privacy. Local migrated API smoke passed without password resets.
+- [ ] Next: further scoped read repositories and center-entity normalization before changing global transaction locking. Sustained/production acceptance remains pending. Guide: API docs/postgres-auth-queries.md.

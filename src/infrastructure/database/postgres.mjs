@@ -1,4 +1,4 @@
-import { createIdentityTables, readIdentity, writeIdentity } from './postgres-identity.mjs';
+import { createIdentityTables, readIdentity, readIdentityForSession, writeIdentity } from './postgres-identity.mjs';
 import { prepareStudentSearch, queryStudentList, queryStudentById } from './postgres-student-queries.mjs';
 import { createStudentTable, readStudents, writeStudents } from './postgres-students.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -105,8 +105,8 @@ export async function openPostgresDatabase({
         find: id => queryStudentById(current.connection, schema, id),
       } : undefined;
     },
-    save() { if (context().studentReadsOnly) throw new Error('Student query transaction cannot write'); context().dirty = true; },
-    async run(work, { studentReadsOnly = false } = {}) {
+    save() { if (context().studentReadsOnly || context().identityReadsOnly) throw new Error('Read query transaction cannot write'); context().dirty = true; },
+    async run(work, { studentReadsOnly = false, identityReadsOnly = false, sessionKey = null } = {}) {
       if (storage.getStore()) throw new Error('Nested database transactions are not supported');
       const connection = await pool.connect();
       try {
@@ -114,12 +114,12 @@ export async function openPostgresDatabase({
         const result = await connection.query(`SELECT payload, storage_version FROM ${table} WHERE id = 1 FOR UPDATE`);
         if (!result.rowCount) throw new Error('Application data is missing');
         if (result.rows[0].storage_version !== 4) throw new Error('Unsupported PostgreSQL storage version');
-        const studentRows = studentReadsOnly ? [] : await readStudents(connection, schema, true);
+        const studentRows = studentReadsOnly || identityReadsOnly ? [] : await readStudents(connection, schema, true);
         const students = studentRows.map(row => row.profile);
-        const identity = await readIdentity(connection, schema);
+        const identity = identityReadsOnly ? await readIdentityForSession(connection, schema, sessionKey) : await readIdentity(connection, schema);
         const beforeIdentity = structuredClone(identity);
-        const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly };
-        if (studentReadsOnly) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
+        const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly, identityReadsOnly };
+        if (studentReadsOnly || identityReadsOnly) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
         const beforeStudents = structuredClone(students);
         const value = await storage.run(current, work);
         if (current.dirty) {
