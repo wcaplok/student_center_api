@@ -36,3 +36,5 @@ Move accounts/sessions and domain entities into explicit relational tables, then
 - All migrations and load runs used test-owned clusters only. No user .env, external server or production database was changed. Temporary QA clusters were stopped and removed.
 
 Final default SQLite run: 58 passed / 9 PostgreSQL-only skipped (67 total).
+
+Current follow-up: storage v3 adds SQL student queries and derived search metadata. See [SQL query guide](postgres-student-queries.md); the v2 descriptions above record the previous stage.

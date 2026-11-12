@@ -1,6 +1,7 @@
+import { studentListParameters } from './list-query.mjs';
 import { randomUUID } from 'node:crypto';
 import { fail, readBody, apiResult } from '../../shared/http.mjs';
-import { studentAccess } from '../access/policy.mjs';
+import { studentAccess, studentListScope } from '../access/policy.mjs';
 import { centerRecords } from '../center/center.mjs';
 import { studentInput } from './validation.mjs';
 
@@ -26,20 +27,20 @@ export async function handleStudents({ db, user, req, path, method, url, auth })
 
     if (path === '/api/students/me' && method === 'GET') {
       if (user.role !== 'student') fail(403, 'This endpoint is for student accounts');
-      const student = db.state.students.find(item => item.id === user.studentId);
+      const student = db.studentReader ? await db.studentReader.find(user.studentId) : db.state.students.find(item => item.id === user.studentId);
       if (!student) fail(404, 'No student profile is linked to your account. Contact an administrator');
       return apiResult(student);
     }
     if (path === '/api/students' && method === 'GET') {
       requireAction(user, 'read');
-      const search = (url.searchParams.get('search') || '').trim().toLowerCase();
-      const status = url.searchParams.get('status');
-      const major = url.searchParams.get('major');
+      const { search, status, major, current, pageSize } = studentListParameters(url.searchParams);
+      if (db.studentReader) {
+        const scopeIds = studentListScope(user, db.state);
+        return apiResult(await db.studentReader.list({ scopeIds, search, status, major, current, pageSize }));
+      }
       const visible = db.state.students.filter(s => studentAccess(user, s.id, db.state));
       const filtered = visible.filter(s => (!status || s.status === status) && (!major || s.major === major) &&
         (!search || [s.studentCode, s.fullName, s.email, s.className].some(value => value.toLowerCase().includes(search))));
-      const current = Math.max(1, Math.floor(Number(url.searchParams.get('current')) || 1));
-      const pageSize = Math.min(100, Math.max(1, Math.floor(Number(url.searchParams.get('pageSize')) || 10)));
       return apiResult({ list: filtered.slice((current - 1) * pageSize, current * pageSize), total: filtered.length, current, pageSize,
         majors: [...new Set(visible.map(s => s.major))].sort() });
     }
@@ -58,7 +59,7 @@ export async function handleStudents({ db, user, req, path, method, url, auth })
       const action = { GET: 'read', PUT: 'edit', DELETE: 'delete' }[method];
       if (!action) fail(405, 'Method not allowed');
       requireAction(user, action, id);
-      const student = db.state.students.find(s => s.id === id);
+      const student = method === 'GET' && db.studentReader ? await db.studentReader.find(id) : db.state.students.find(s => s.id === id);
       if (!student) fail(404, 'Student not found');
       if (method === 'GET') return apiResult(student);
       if (method === 'PUT') {

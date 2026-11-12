@@ -88,3 +88,11 @@ export function publicUser(user) {
 
 export const classForRecord = (state, item) => (state.center?.classes ?? []).find(group => group.id === item?.classId);
 export const ownsStudent = (user, studentId) => linkedStudents(user).includes(studentId);
+
+// null means global legacy staff scope; [] means no visible student records.
+export function studentListScope(user, state) {
+  if (['admin', 'teacher'].includes(user.role)) return null;
+  if (['parent', 'student'].includes(user.role)) return linkedStudents(user);
+  const classes = new Set((state.center?.classes ?? []).filter(group => classAccess(user, group, state)).map(group => group.id));
+  return [...new Set((state.center?.enrollments ?? []).filter(row => row.active && classes.has(row.classId)).map(row => row.studentId))];
+}

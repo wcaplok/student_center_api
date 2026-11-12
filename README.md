@@ -169,3 +169,5 @@ Use db:backup/db:restore with private paths outside the repository. See [backup/
 Operations probes, request logging and local load smoke: [guide](docs/operations.md).
 
 PostgreSQL storage v2 migration and compatibility: [student normalization guide](docs/postgres-students.md).
+
+SQL student pagination, scope and storage v3 upgrade: [guide](docs/postgres-student-queries.md).

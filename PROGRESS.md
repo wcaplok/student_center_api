@@ -108,3 +108,10 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] PostgreSQL full suite 67/67; final targeted migration/storage suite 8/8. Load: 2000 students, 500 requests / 20 workers, 0 unexpected failures; 100 creates preserved; duplicate race 1 success / 9 conflicts. Local p95 582.33 ms / 47.91 req/sec; no speedup over earlier snapshot baseline claimed.
 - [ ] Next: scoped SQL repositories/pagination and normalize accounts/sessions before changing global transaction locking. Other workflow tables/foreign keys, production upgrade rehearsal and sustained workloads remain pending. Upgrade/rollback and evidence: API docs/postgres-students.md.
 - Final SQLite regression: 58 passed / 9 PostgreSQL-only skipped (67 total).
+
+## PG-QUERY-01 — 2026-11-12
+- [x] SQL student list filtering/count/pagination and primary-key profile reads; guarded read mode skips full student hydration. Scope/count/options follow backend policy for all six roles; legacy Teacher profile access retained.
+- [x] Parameterized literal search preserves Vietnamese case matching; transactional search metadata backfill and storage v3 guard support upgrades from v1/v2. Portable backup/restore remains compatible.
+- [x] Full PostgreSQL 69/69; final targeted storage/query suite 10/10. Parity case compares 96 HTTP responses with SQLite, checks no hydration and blocks writes in query mode.
+- [x] Isolated mixed load: 2000 students / 500 requests / 20 workers, 0 unexpected failures, 100 creates preserved; race 1 success / 9 conflicts. Local p95 262.65 ms, 107.67 req/sec; no production SLA inferred.
+- [ ] Next: accounts/sessions normalization and scoped repositories for other workflows before redesigning global transaction locking. Production migration, sustained workload and external integrations remain pending. Guide: API docs/postgres-student-queries.md.

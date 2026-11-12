@@ -1,8 +1,9 @@
+import { tmpdir } from 'node:os';
 import { initialState } from '../src/infrastructure/database/initial-state.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, unlinkSync, rmdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, unlinkSync, rmdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
@@ -145,7 +146,7 @@ test('student migration preserves legacy snapshots, ordering and backup data; ro
   t.after(() => db.close());
   assert.deepEqual(await db.run(() => db.state), original);
   const stored = (await client.query(`SELECT payload, storage_version FROM "${schema}".app_state`)).rows[0];
-  assert.equal(stored.storage_version, 2); assert.deepEqual(stored.payload.students, []);
+  assert.equal(stored.storage_version, 3); assert.deepEqual(stored.payload.students, []);
   assert.equal((await client.query(`SELECT count(*) FROM "${schema}".students`)).rows[0].count, '8');
   const { readPostgresSnapshot } = await import('../src/infrastructure/database/postgres-students.mjs');
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -217,5 +218,85 @@ test('prepending and inserting students preserve existing row versions and exact
     await db.run(() => { db.state.students = structuredClone(expected); db.save(); });
     assert.deepEqual(await versions(), before);
     assert.deepEqual(await db.run(() => db.state.students), expected);
+  } finally { await client.end(); }
+});
+
+test('SQL student reads match SQLite for six roles, Unicode, literal search and pagination without hydration', enabled, async t => {
+  const seed = initialState(null, {});
+  seed.students[0].fullName = 'NGUYỄN MINH %_ÁNH';
+  seed.students[0].major = 'Z%_'; seed.students[2].major = 'á';
+  const teacher = seed.users.find(user => user.role === 'teacher');
+  seed.users.push(
+    { ...teacher, id: 'manager-a', username: 'manager', role: 'manager', branchIds: ['a'] },
+    { ...teacher, id: 'assistant-a', username: 'assistant', role: 'assistant', classIds: ['class-a'] },
+    { ...teacher, id: 'parent-a', username: 'parent', role: 'parent', studentIds: ['student-1', 'student-3'] },
+  );
+  seed.center = { classes: [{ id: 'class-a', branchId: 'a', teacherId: teacher.id }, { id: 'class-b', branchId: 'b' }], enrollments: [
+    { studentId: 'student-1', classId: 'class-a', active: true },
+    { studentId: 'student-2', classId: 'class-b', active: true },
+    { studentId: 'student-3', classId: 'class-a', active: false },
+  ] };
+  const { db } = await fixture(t, () => structuredClone(seed));
+  let optimized = 0;
+  const run = db.run.bind(db);
+  db.run = (work, options) => run(() => {
+    if (options?.studentReadsOnly) { optimized++; assert.throws(() => db.state.students, /hydration is disabled/); }
+    return work();
+  }, options);
+  const directory = mkdtempSync(join(tmpdir(), 'student-query-parity-'));
+  const sqlite = openDatabase(join(directory, 'database.sqlite'));
+  Object.assign(sqlite.state, structuredClone(seed)); sqlite.save();
+  const servers = [createApplication({ database: db }), createApplication({ database: sqlite })];
+  try {
+    for (const server of servers) { server.listen(0, '127.0.0.1'); await once(server, 'listening'); }
+    const request = async (server, path, token, input) => {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, { method: input ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, ...(input ? { body: JSON.stringify(input) } : {}) });
+      return { status: response.status, body: await response.json() };
+    };
+    const queries = ['', '?pageSize=2&current=2', '?current=9999', '?search=nguyễn', '?search=%25', '?search=_', '?search=' + encodeURIComponent("' OR 1=1 --"), '?major=' + encodeURIComponent('á'), '?status=active&pageSize=2', '?search=missing&current=2', '?current=Infinity&pageSize=Infinity', '?studentIds=student-2&branchId=b&role=admin'];
+    const totals = { admin: 8, teacher: 8, manager: 1, assistant: 1, parent: 2 };
+    for (const role of ['admin', 'teacher', 'manager', 'assistant', 'parent', 'student']) {
+      const tokens = [];
+      for (const server of servers) tokens.push((await request(server, '/api/auth/login', undefined, { username: role, password: '123456' })).body.data.token);
+      for (const query of queries) {
+        const actual = await request(servers[0], '/api/students' + query, tokens[0]);
+        assert.deepEqual(actual, await request(servers[1], '/api/students' + query, tokens[1]), `${role}: ${query}`);
+        if (!query) {
+          assert.equal(actual.status, role === 'student' ? 403 : 200);
+          if (role !== 'student') assert.equal(actual.body.data.total, totals[role]);
+        }
+      }
+      for (const path of ['/api/students/me?studentId=student-2', '/api/students/student-1', '/api/students/student-2', '/api/students/missing']) {
+        assert.deepEqual(await request(servers[0], path, tokens[0]), await request(servers[1], path, tokens[1]), `${role}: ${path}`);
+      }
+    }
+    assert.equal(optimized, 96);
+    await assert.rejects(db.run(() => db.save(), { studentReadsOnly: true }), /cannot write/);
+  } finally {
+    for (const server of servers) { server.closeAllConnections(); server.close(); await server.databaseClosed; }
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('storage v2 upgrades search metadata atomically without changing portable profile data', enabled, async t => {
+  const seed = initialState(null, {}); seed.students[0].fullName = 'NGUYỄN ÁNH';
+  const { db, options } = await fixture(t, () => seed);
+  await db.close();
+  const client = new pg.Client({ connectionString: options.connectionString }); await client.connect();
+  try {
+    // Recreate the previously released v2 layout, including its extraction guard.
+    await client.query('BEGIN');
+    await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
+    await client.query(`UPDATE "${options.schema}".app_state SET storage_version = 2`);
+    await client.query(`ALTER TABLE "${options.schema}".app_state ADD CONSTRAINT students_extracted CHECK (storage_version=2 AND payload -> 'students' = '[]'::jsonb)`);
+    await client.query(`ALTER TABLE "${options.schema}".students DROP COLUMN search_values`);
+    await client.query('COMMIT');
+    const upgraded = await openPostgresDatabase(options);
+    try {
+      assert.deepEqual(await upgraded.run(() => upgraded.state), seed);
+      const result = await upgraded.run(() => upgraded.studentReader.list({ scopeIds: null, search: 'nguyễn', status: '', major: '', current: 1, pageSize: 10 }), { studentReadsOnly: true });
+      assert.equal(result.total, 1); assert.equal(result.list[0].id, 'student-1');
+      assert.equal((await client.query(`SELECT storage_version FROM "${options.schema}".app_state`)).rows[0].storage_version, 3);
+    } finally { await upgraded.close(); }
   } finally { await client.end(); }
 });

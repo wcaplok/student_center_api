@@ -122,7 +122,7 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
           return handleStudents({ db, user, req, path, method, url, auth });
         }
         fail(404, 'API endpoint not found');
-      });
+      }, { studentReadsOnly: method === 'GET' && /^\/api\/students(?:\/[^/]+)?$/.test(path) });
       if (result.status === 204) { res.writeHead(204); res.end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ code: 200, ...result }));

@@ -35,3 +35,5 @@ PostgreSQL 18, 2000 initial synthetic profiles, two API instances, 500 measured 
 The initial harness run expected student access to the admin list and failed 100 scope assertions; this was a test assumption error. The final harness uses the established /api/students/me endpoint, verifies the linked identity despite a forged query, and separately checks a different student's profile is forbidden. Product authorization was unchanged.
 
 Default business regression suite: 58 passed, 5 PostgreSQL-only skipped (63 total). This stage changes QA tooling/docs only; it does not change runtime persistence or UI. Timing is one local sample and includes expected 403 responses, not a production capacity guarantee or a sustained-load measurement. Prior SQLite read-only numbers use a different workload and dataset and should not be compared as a database benchmark.
+
+SQL student-query follow-up and new load sample: [storage v3 query guide](postgres-student-queries.md).

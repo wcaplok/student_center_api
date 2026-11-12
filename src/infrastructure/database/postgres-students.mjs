@@ -1,3 +1,4 @@
+import { studentSearchValues } from './postgres-student-queries.mjs';
 import { isDeepStrictEqual } from 'node:util';
 // Transitional relational student store. Other domains still use app_state.
 // schema is validated by the PostgreSQL adapter before these helpers are called.
@@ -54,13 +55,13 @@ export async function writeStudents(client, schema, before, after, storedRows = 
     if (!profile || typeof profile.id !== 'string' || !profile.id || ids.has(profile.id)) throw Error('Invalid or duplicate student ID in application data');
     ids.add(profile.id);
     const old = previous.get(profile.id);
-    if (!old || old.position !== position || !isDeepStrictEqual(old.profile, profile)) changes.push({ id: profile.id, position: position.toString(), profile });
+    if (!old || old.position !== position || !isDeepStrictEqual(old.profile, profile)) changes.push({ id: profile.id, position: position.toString(), profile, search_values: studentSearchValues(profile) });
   });
   const removed = before.filter(profile => !ids.has(profile.id)).map(profile => profile.id);
   if (removed.length) await client.query(`DELETE FROM "${schema}".students WHERE id = ANY($1::text[])`, [removed]);
-  if (changes.length) await client.query(`INSERT INTO "${schema}".students (id, position, profile)
-    SELECT id, position, profile FROM jsonb_to_recordset($1::jsonb) AS incoming(id text, position bigint, profile jsonb)
-    ON CONFLICT (id) DO UPDATE SET position = EXCLUDED.position, profile = EXCLUDED.profile`, [JSON.stringify(changes)]);
+  if (changes.length) await client.query(`INSERT INTO "${schema}".students (id, position, profile, search_values)
+    SELECT id, position, profile, search_values FROM jsonb_to_recordset($1::jsonb) AS incoming(id text, position bigint, profile jsonb, search_values jsonb)
+    ON CONFLICT (id) DO UPDATE SET position = EXCLUDED.position, profile = EXCLUDED.profile, search_values = EXCLUDED.search_values`, [JSON.stringify(changes)]);
 }
 
 // Caller owns a transaction. Repeatable-read is required for standalone backups.
@@ -69,7 +70,7 @@ export async function readPostgresSnapshot(client, schema = 'public') {
   if (!result.rows.length) throw Error('No application data');
   const row = result.rows[0];
   const version = Number(row.storage_version || 1);
-  if (![1, 2].includes(version)) throw Error('Unsupported PostgreSQL storage version');
-  if (version === 2) row.payload.students = await readStudents(client, schema);
+  if (![1, 2, 3].includes(version)) throw Error('Unsupported PostgreSQL storage version');
+  if (version >= 2) row.payload.students = await readStudents(client, schema);
   return row.payload;
 }
