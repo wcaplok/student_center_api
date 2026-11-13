@@ -25,3 +25,5 @@ Example (PowerShell, disposable server only):
 Verified on an isolated local PostgreSQL 18 cluster: 61/61 tests passed with TEST_DATABASE_URL and RECOVERY_TEST_DATABASE_URL set. Default SQLite run: 56 passed, 5 PostgreSQL tests skipped. Recovery fixtures cover account hashes, student records, synthetic billing/submission payload and session removal; they are not a production-data restore or a full post-restore UI acceptance run. The QA cluster was stopped and removed. External-server credentials are still unavailable. Production rehearsal, encryption/retention, monitoring and load testing remain open.
 
 Current exporter supports storage v1-v9, including relational billing plans/runs and ordered run-charge links. See [billing storage](postgres-billing.md).
+
+Current exporter supports storage v1-v10 and reconstructs relational assignments, submissions and private submission files. app_state alone is incomplete. See [homework storage](postgres-homework.md).

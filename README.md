@@ -189,3 +189,5 @@ Tuition charges/payments/refunds/adjustments/audit and storage v8: [guide](docs/
 Billing storage v9 and migration/recovery: [guide](docs/postgres-billing.md).
 
 Scoped finance read implementation and limits: [guide](docs/postgres-finance-queries.md).
+
+Homework storage v10 and migration/recovery: [guide](docs/postgres-homework.md).

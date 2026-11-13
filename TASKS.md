@@ -174,3 +174,9 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Existing ledger/report calculations, role checks, date/filter errors and family history behavior retained. Storage v9 unchanged; no data migration or UI change.
 - [x] PostgreSQL 117/117; SQLite 58 pass / 29 PG-only skip. New 134-response six-role/anonymous SQL-vs-SQLite parity covers detail/filter denials, empty classes, history, voids and financial totals. Live health/login/ledger/report/plans/logout passed.
 - [ ] Next: normalize remaining learning records and add scoped learning reads. Global transaction lock, large authorized finance-set hydration and production acceptance remain pending. Guide: API docs/postgres-finance-queries.md.
+
+## PG-HOMEWORK-01 - 2026-11-13
+- [x] assignments/submissions/submissionFiles moved into authoritative row tables with original profiles/order/private bytes, deferred links, assignment/student uniqueness and submission file-ownership checks. Versions, published/draft grades and correction history preserved inside profiles.
+- [x] Transactional v1-v9 -> v10 migration and v1-v10 repeatable-read export. PostgreSQL 127/127; SQLite 58 pass / 31 PG-only skip. Invalid references/duplicates rollback, legacy metadata recovery, cross-domain rollback, concurrent backup and reopen verified.
+- [x] Actual local v9 -> v10 after private backup/preview/export/restore and complete state comparison. Live health/login/homework/learning/finance reads/logout passed. No live submission/grade or password reset; API/PG running.
+- [ ] Next: quiz/question-bank/attempt row storage, then scoped homework reads. Files remain private base64 profiles, versions embedded; global lock and production acceptance remain pending. Guide: API docs/postgres-homework.md.

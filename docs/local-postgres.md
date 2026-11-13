@@ -45,3 +45,5 @@ Current local storage is v7 after private backup/restore rehearsal and verified 
 Current local storage is v8 after private backup/restore rehearsal and verified ledger extraction. See [finance storage](postgres-finance.md).
 
 Latest verified local storage: v9 (billing plans/runs), after private backup, preview/restore and full state/export comparison.
+
+Latest verified local storage: v10 (homework rows), upgraded after private backup, preview/restore and full state/export comparison.

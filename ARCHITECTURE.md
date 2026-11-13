@@ -100,3 +100,5 @@ Five ledger collections now use tuition_charges/payments/refunds/adjustments/aud
 Storage v9: billing plans/runs and ordered run-charge links are authoritative PostgreSQL rows; portable export reconstructs them. Existing ledger/coverage policy and global transaction lock retained. See API docs/postgres-billing.md.
 
 Scoped SQL finance reads (2026-11-13): charge list/detail and finance report load exact identity and authorized finance records with relevant metadata, skipping unrelated state. Existing ledger/report handlers retain all money/filter semantics. Storage v9 and global lock unchanged. See API docs/postgres-finance-queries.md.
+
+Storage v10 (2026-11-13): assignments/submissions/submissionFiles are authoritative PostgreSQL rows with deferred ownership references and preserved full profiles/order. Submission versions, draft/published grades and base64 attachments remain embedded in their record profiles. Current export reconstructs v1-v10; scoped center/finance reads skip homework. Existing backend privacy/role rules and global lock retained. See API docs/postgres-homework.md.
