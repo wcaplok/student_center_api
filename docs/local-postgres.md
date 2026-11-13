@@ -41,3 +41,5 @@ The local database was subsequently upgraded to v5 after backup and a private re
 The local database was subsequently upgraded to v6 after private backup/restore rehearsal and verification. See [schedule storage](postgres-schedule.md).
 
 Current local storage is v7 after private backup/restore rehearsal and verified workflow extraction. See [workflow/query guide](postgres-workflows.md).
+
+Current local storage is v8 after private backup/restore rehearsal and verified ledger extraction. See [finance storage](postgres-finance.md).

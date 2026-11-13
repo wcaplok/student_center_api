@@ -38,3 +38,5 @@ There is no automatic down migration. Rollback uses the previous release and pre
 The local API was stopped and a private v6 backup taken before schema edits. The saved data was imported into a separate password-protected preview database, compared completely, exported and restored to SQLite with only restore-session revocation allowed. The preview was removed. The real local database was upgraded to v7; reconstructed state and a new logical export matched the original in full. The API was restarted and passed health, login, all seven scoped center list/count reads, leave/makeup list reads and logout followed by denial, without password resets. Private backups are retained and local services remain running. No unrelated service or external/production deployment changed.
 
 Next: relational tuition ledger/payment records and further scoped workflow reads; roster-entry normalization and global-lock redesign remain separate work.
+
+Current local storage is v8 after [ledger extraction](postgres-finance.md); the v7 evidence above records the preceding stage.

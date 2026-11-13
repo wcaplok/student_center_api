@@ -183,3 +183,5 @@ Center branches/classes/enrollments storage and v5 migration: [guide](docs/postg
 Subjects/courses/rooms/class sessions and storage v6 upgrade: [guide](docs/postgres-schedule.md).
 
 Scoped center SQL reads and attendance/leave/makeup storage v7: [guide](docs/postgres-workflows.md).
+
+Tuition charges/payments/refunds/adjustments/audit and storage v8: [guide](docs/postgres-finance.md).
