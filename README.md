@@ -179,3 +179,5 @@ Local PostgreSQL start/stop, auto-start with dev, and cutover recovery: [guide](
 Indexed session/account lookups for current-account and student GET routes: [guide](docs/postgres-auth-queries.md).
 
 Center branches/classes/enrollments storage and v5 migration: [guide](docs/postgres-center.md).
+
+Subjects/courses/rooms/class sessions and storage v6 upgrade: [guide](docs/postgres-schedule.md).

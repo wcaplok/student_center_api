@@ -39,3 +39,5 @@ The local API was stopped before editing schema code, and a private v4 backup wa
 After QA and rehearsal passed, the actual local database was upgraded to v5. Both reconstructed state and a fresh logical export matched the pre-upgrade backup in full. The API was restarted; health, administrator login, center/student reads and logout passed without resetting a password. PostgreSQL and API remain running. No unrelated PostgreSQL service, external server or production deployment was changed. No user record contents/counts, credentials or backup data are committed to Git.
 
 Next: relational rooms/subjects/courses/class sessions and scoped SQL center queries, then further transaction-boundary work. Global lock removal and production/sustained-load acceptance remain pending.
+
+Current local storage is v6 after [schedule/catalog extraction](postgres-schedule.md); the v5 evidence above records the earlier stage.

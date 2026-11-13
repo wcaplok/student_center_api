@@ -37,3 +37,5 @@ The authorized local cutover completed against the selected private PostgreSQL d
 Default business regression after adding the local helper passed; the cutover itself used the existing storage-v4 adapter already covered by PostgreSQL regression. No test suite was pointed at the migrated user database. The API and private cluster remain running for the user. Credentials/private configuration/backups and local record counts are excluded from the repository.
 
 The local database was subsequently upgraded to v5 after backup and a private recovery rehearsal. See [center storage](postgres-center.md). Earlier v4 cutover evidence above records the previous stage.
+
+The local database was subsequently upgraded to v6 after private backup/restore rehearsal and verification. See [schedule storage](postgres-schedule.md).

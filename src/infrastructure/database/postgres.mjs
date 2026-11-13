@@ -1,4 +1,4 @@
-import { createCenterTables, readCenter, writeCenter, packCenter } from './postgres-center.mjs';
+import { createCenterTables, readCenter, writeCenter, packCenter, centerResources, legacyCenterResources, validateCourseReference } from './postgres-center.mjs';
 import { createIdentityTables, readIdentity, readIdentityForSession, writeIdentity } from './postgres-identity.mjs';
 import { prepareStudentSearch, queryStudentList, queryStudentById } from './postgres-student-queries.mjs';
 import { createStudentTable, readStudents, writeStudents } from './postgres-students.mjs';
@@ -68,7 +68,7 @@ export async function openPostgresDatabase({
     await client.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS storage_version SMALLINT NOT NULL DEFAULT 1`);
     const migration = await client.query(`SELECT payload, storage_version FROM ${table} WHERE id = 1 FOR UPDATE`);
     const row = migration.rows[0];
-    if (![1, 2, 3, 4, 5].includes(row.storage_version)) throw new Error('Unsupported PostgreSQL storage version');
+    if (![1, 2, 3, 4, 5, 6].includes(row.storage_version)) throw new Error('Unsupported PostgreSQL storage version');
     await createStudentTable(client, schema);
     await prepareStudentSearch(client, schema);
     if (row.storage_version === 1) {
@@ -84,24 +84,27 @@ export async function openPostgresDatabase({
       if (occupied.rowCount) throw new Error('Identity migration target is not empty');
       await writeIdentity(client, schema, { users: [], sessions: [] }, validateSnapshot(row.payload));
     } else await readIdentity(client, schema);
-    if (row.storage_version < 5) {
+    let originalCenter = row.payload.center;
+    if (row.storage_version < 6) {
+      const legacy = row.storage_version === 5 ? await readCenter(client, schema, originalCenter, legacyCenterResources) : undefined;
+      if (legacy) originalCenter = legacy.center;
       await createCenterTables(client, schema);
-      const occupied = await client.query(`SELECT 1 FROM "${schema}".branches UNION ALL SELECT 1 FROM "${schema}".classes UNION ALL SELECT 1 FROM "${schema}".enrollments LIMIT 1`);
+      const targets = row.storage_version === 5 ? centerResources.filter(key => !legacyCenterResources.includes(key)) : centerResources;
+      const occupied = await client.query(targets.map(key => `SELECT 1 FROM "${schema}"."${key === 'sessions' ? 'class_sessions' : key}"`).join(' UNION ALL ') + ' LIMIT 1');
       if (occupied.rowCount) throw new Error('Center migration target is not empty');
-      await writeCenter(client, schema, undefined, row.payload.center);
-    } else await readCenter(client, schema, row.payload.center);
-    const constraint = await client.query('SELECT 1 FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2', [table, 'students_extracted']);
-    if (row.storage_version !== 5) {
+      await writeCenter(client, schema, legacy?.center, originalCenter, legacy?.rows);
+      await validateCourseReference(client, schema);
+    } else await readCenter(client, schema, originalCenter);
+    const constraint = await client.query('SELECT 1 FROM pg_constraint WHERE conrelid=$1::regclass AND conname=$2', [table, 'students_extracted']);
+    if (row.storage_version !== 6) {
       if (constraint.rowCount) await client.query(`ALTER TABLE ${table} DROP CONSTRAINT students_extracted`);
-      await client.query(`UPDATE ${table} SET storage_version = 5, payload = jsonb_set(jsonb_set(payload, '{users}', '[]'::jsonb), '{sessions}', '[]'::jsonb) WHERE id = 1`);
+      await client.query(`UPDATE ${table} SET storage_version=6, payload=jsonb_set(jsonb_set(payload,'{users}','[]'::jsonb),'{sessions}','[]'::jsonb) WHERE id=1`);
     }
-    if (row.storage_version !== 5 || !constraint.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT students_extracted CHECK (storage_version = 5 AND payload -> 'students' = '[]'::jsonb AND payload -> 'users' = '[]'::jsonb AND payload -> 'sessions' = '[]'::jsonb)`);
-    if (row.storage_version < 5 && Object.hasOwn(row.payload, 'center')) await client.query(`UPDATE ${table} SET payload=jsonb_set(payload,'{center}',$1::jsonb) WHERE id=1`, [JSON.stringify(packCenter(row.payload.center))]);
-    const centerGuard = await client.query('SELECT 1 FROM pg_constraint WHERE conrelid=$1::regclass AND conname=$2', [table, 'center_extracted']);
-    if (!centerGuard.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT center_extracted CHECK (
-      (NOT ((payload->'center') ? 'branches') OR payload#>'{center,branches}'='[]'::jsonb) AND
-      (NOT ((payload->'center') ? 'classes') OR payload#>'{center,classes}'='[]'::jsonb) AND
-      (NOT ((payload->'center') ? 'enrollments') OR payload#>'{center,enrollments}'='[]'::jsonb))`);
+    if (row.storage_version !== 6 || !constraint.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT students_extracted CHECK(storage_version=6 AND payload->'students'='[]'::jsonb AND payload->'users'='[]'::jsonb AND payload->'sessions'='[]'::jsonb)`);
+    if (row.storage_version < 6 && Object.hasOwn(row.payload, 'center')) await client.query(`UPDATE ${table} SET payload=jsonb_set(payload,'{center}',$1::jsonb) WHERE id=1`, [JSON.stringify(packCenter(originalCenter))]);
+    const centerGuard=await client.query('SELECT 1 FROM pg_constraint WHERE conrelid=$1::regclass AND conname=$2',[table,'center_extracted']);
+    if (row.storage_version < 6 && centerGuard.rowCount) await client.query(`ALTER TABLE ${table} DROP CONSTRAINT center_extracted`);
+    if (row.storage_version < 6 || !centerGuard.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT center_extracted CHECK(${centerResources.map(key=>`(NOT ((payload->'center') ? '${key}') OR payload#>'{center,${key}}'='[]'::jsonb)`).join(' AND ')})`);
     await client.query('COMMIT');
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {});
@@ -126,7 +129,7 @@ export async function openPostgresDatabase({
         await connection.query('BEGIN');
         const result = await connection.query(`SELECT payload, storage_version FROM ${table} WHERE id = 1 FOR UPDATE`);
         if (!result.rowCount) throw new Error('Application data is missing');
-        if (result.rows[0].storage_version !== 5) throw new Error('Unsupported PostgreSQL storage version');
+        if (result.rows[0].storage_version !== 6) throw new Error('Unsupported PostgreSQL storage version');
         const studentRows = studentReadsOnly || identityReadsOnly ? [] : await readStudents(connection, schema, true);
         const students = studentRows.map(row => row.profile);
         const identity = identityReadsOnly ? await readIdentityForSession(connection, schema, sessionKey) : await readIdentity(connection, schema);

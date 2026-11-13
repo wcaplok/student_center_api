@@ -146,7 +146,7 @@ test('student migration preserves legacy snapshots, ordering and backup data; ro
   t.after(() => db.close());
   assert.deepEqual(await db.run(() => db.state), original);
   const stored = (await client.query(`SELECT payload, storage_version FROM "${schema}".app_state`)).rows[0];
-  assert.equal(stored.storage_version, 5); assert.deepEqual(stored.payload.students, []);
+  assert.equal(stored.storage_version, 6); assert.deepEqual(stored.payload.students, []);
   assert.equal((await client.query(`SELECT count(*) FROM "${schema}".students`)).rows[0].count, '8');
   const { readPostgresSnapshot } = await import('../src/infrastructure/database/postgres-students.mjs');
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -287,8 +287,12 @@ test('storage v2 upgrades search metadata atomically without changing portable p
     // Recreate the previously released v2 layout, including its extraction guard.
     await client.query('BEGIN');
     await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
+    await client.query(`DROP TABLE "${options.schema}".class_sessions`);
     await client.query(`DROP TABLE "${options.schema}".enrollments`);
     await client.query(`DROP TABLE "${options.schema}".classes`);
+    await client.query(`DROP TABLE "${options.schema}".rooms`);
+    await client.query(`DROP TABLE "${options.schema}".courses`);
+    await client.query(`DROP TABLE "${options.schema}".subjects`);
     await client.query(`DROP TABLE "${options.schema}".branches`);
     await client.query(`DROP TABLE "${options.schema}".auth_sessions`);
     await client.query(`DROP TABLE "${options.schema}".accounts`);
@@ -301,7 +305,7 @@ test('storage v2 upgrades search metadata atomically without changing portable p
       assert.deepEqual(await upgraded.run(() => upgraded.state), seed);
       const result = await upgraded.run(() => upgraded.studentReader.list({ scopeIds: null, search: 'nguyễn', status: '', major: '', current: 1, pageSize: 10 }), { studentReadsOnly: true });
       assert.equal(result.total, 1); assert.equal(result.list[0].id, 'student-1');
-      assert.equal((await client.query(`SELECT storage_version FROM "${options.schema}".app_state`)).rows[0].storage_version, 5);
+      assert.equal((await client.query(`SELECT storage_version FROM "${options.schema}".app_state`)).rows[0].storage_version, 6);
     } finally { await upgraded.close(); }
   } finally { await client.end(); }
 });
@@ -321,8 +325,12 @@ test('v3 identity extraction preserves sessions, guards constraints and revokes 
   try {
     await client.query('BEGIN');
     await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
+    await client.query(`DROP TABLE "${options.schema}".class_sessions`);
     await client.query(`DROP TABLE "${options.schema}".enrollments`);
     await client.query(`DROP TABLE "${options.schema}".classes`);
+    await client.query(`DROP TABLE "${options.schema}".rooms`);
+    await client.query(`DROP TABLE "${options.schema}".courses`);
+    await client.query(`DROP TABLE "${options.schema}".subjects`);
     await client.query(`DROP TABLE "${options.schema}".branches`);
     await client.query(`DROP TABLE "${options.schema}".auth_sessions`);
     await client.query(`DROP TABLE "${options.schema}".accounts`);
@@ -334,7 +342,7 @@ test('v3 identity extraction preserves sessions, guards constraints and revokes 
     try {
       assert.deepEqual(await migrated.run(() => migrated.state), seed);
       const raw = (await client.query(`SELECT payload,storage_version FROM "${options.schema}".app_state`)).rows[0];
-      assert.equal(raw.storage_version, 5); assert.deepEqual(raw.payload.users, []); assert.deepEqual(raw.payload.sessions, []);
+      assert.equal(raw.storage_version, 6); assert.deepEqual(raw.payload.users, []); assert.deepEqual(raw.payload.sessions, []);
       const persisted = (await client.query(`SELECT key, user_id, expires_at, profile FROM "${options.schema}".auth_sessions ORDER BY position`)).rows;
       assert.deepEqual(persisted.map(row => row.profile), seed.sessions);
       assert.ok(!JSON.stringify(persisted).includes(token));
@@ -451,7 +459,7 @@ test('v4 center extraction preserves history/order and rolls back cross-domain f
     await client.query('BEGIN');
     await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT center_extracted`);
     await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
-    for(const table of ['enrollments','classes','branches'])await client.query(`DROP TABLE "${options.schema}"."${table}"`);
+    for(const table of ['class_sessions','enrollments','classes','rooms','courses','subjects','branches'])await client.query(`DROP TABLE "${options.schema}"."${table}"`);
     await client.query(`UPDATE "${options.schema}".app_state SET storage_version=4,payload=$1::jsonb`,[JSON.stringify({...seed,users:[],sessions:[],students:[]})]);
     await client.query(`ALTER TABLE "${options.schema}".app_state ADD CONSTRAINT students_extracted CHECK(storage_version=4 AND payload->'students'='[]'::jsonb AND payload->'users'='[]'::jsonb AND payload->'sessions'='[]'::jsonb)`);
     await client.query('COMMIT');
@@ -459,8 +467,8 @@ test('v4 center extraction preserves history/order and rolls back cross-domain f
     try{
       assert.deepEqual(await migrated.run(()=>migrated.state),seed);
       const raw=(await client.query(`SELECT payload,storage_version FROM "${options.schema}".app_state`)).rows[0];
-      assert.equal(raw.storage_version,5);for(const key of ['branches','classes','enrollments'])assert.deepEqual(raw.payload.center[key],[]);
-      assert.deepEqual(raw.payload.center.sessions,seed.center.sessions);
+      assert.equal(raw.storage_version,6);for(const key of ['branches','classes','enrollments'])assert.deepEqual(raw.payload.center[key],[]);
+      assert.deepEqual(raw.payload.center.sessions,[]);
       await assert.rejects(migrated.run(()=>{migrated.state.center.enrollments[0].studentId='missing';migrated.state.center.counter=99;migrated.state.users[0].lastLogin='must roll back';migrated.save();}),error=>error.code==='23503');
       assert.deepEqual(await migrated.run(()=>migrated.state),seed);
       await assert.rejects(migrated.run(()=>{migrated.state.center.branches=[];migrated.save();}),error=>error.code==='23503');
@@ -512,4 +520,61 @@ test('two APIs compete for the last class seat without duplicating relational en
     const client=new pg.Client({connectionString:options.connectionString});await client.connect();
     try{assert.equal((await client.query(`SELECT count(*) FROM "${options.schema}".enrollments`)).rows[0].count,'1');}finally{await client.end();}
   }finally{for(const server of servers){server.closeAllConnections();server.close();await server.databaseClosed;}}
+});
+
+test('v5 schedule extraction preserves existing center rows, history and backup consistency', enabled, async t=>{
+  const seed=initialState(null,{}),teacher=seed.users.find(user=>user.role==='teacher');
+  seed.center={branches:[{id:'b',name:'Branch',active:true}],subjects:[{id:'s',name:'Subject',active:true,legacy:{retained:true}}],courses:[{id:'co',subjectId:'s',name:'Course',active:true}],rooms:[{id:'r',branchId:'b',name:'Room',capacity:10,active:true}],classes:[{id:'c',branchId:'b',teacherId:teacher.id,courseId:'co',capacity:10,active:true}],enrollments:[{id:'e',classId:'c',studentId:'student-1',active:true}],sessions:[{id:'lesson',classId:'c',roomId:'r',topic:'Original',startsAt:'2030-01-01T10:00:00Z',endsAt:'2030-01-01T11:00:00Z',active:false,history:[{reason:'Retained correction'}]}],attendance:[{id:'attendance',sessionId:'lesson',studentId:'student-1',status:'present'}],counter:0};
+  const{db,options}=await fixture(t,()=>structuredClone(seed));await db.close();
+  const client=new pg.Client({connectionString:options.connectionString});await client.connect();
+  try{
+    await client.query('BEGIN');await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT center_extracted`);await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
+    await client.query(`ALTER TABLE "${options.schema}".classes DROP CONSTRAINT classes_course_fk`);await client.query(`ALTER TABLE "${options.schema}".classes DROP COLUMN course_id`);
+    for(const table of ['class_sessions','rooms','courses','subjects'])await client.query(`DROP TABLE "${options.schema}"."${table}"`);
+    const packed={...seed,users:[],students:[],sessions:[],center:{...seed.center,branches:[],classes:[],enrollments:[]}};
+    await client.query(`UPDATE "${options.schema}".app_state SET storage_version=5,payload=$1::jsonb`,[JSON.stringify(packed)]);
+    await client.query(`ALTER TABLE "${options.schema}".app_state ADD CONSTRAINT students_extracted CHECK(storage_version=5 AND payload->'users'='[]'::jsonb AND payload->'students'='[]'::jsonb AND payload->'sessions'='[]'::jsonb)`);
+    await client.query(`ALTER TABLE "${options.schema}".app_state ADD CONSTRAINT center_extracted CHECK(payload#>'{center,branches}'='[]'::jsonb AND payload#>'{center,classes}'='[]'::jsonb AND payload#>'{center,enrollments}'='[]'::jsonb)`);await client.query('COMMIT');
+    const{readPostgresSnapshot}=await import('../src/infrastructure/database/postgres-students.mjs');
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');assert.deepEqual(await readPostgresSnapshot(client,options.schema),seed);await client.query('COMMIT');
+    const before=(await client.query(`SELECT id,position,profile FROM "${options.schema}".classes`)).rows;
+    const upgraded=await openPostgresDatabase(options);
+    try{
+      assert.deepEqual(await upgraded.run(()=>upgraded.state),seed);
+      assert.deepEqual((await client.query(`SELECT id,position,profile FROM "${options.schema}".classes`)).rows,before);
+      const raw=(await client.query(`SELECT payload,storage_version FROM "${options.schema}".app_state`)).rows[0];assert.equal(raw.storage_version,6);
+      for(const key of ['branches','classes','enrollments','subjects','courses','rooms','sessions'])assert.deepEqual(raw.payload.center[key],[]);
+      assert.deepEqual(raw.payload.center.attendance,seed.center.attendance);
+      await assert.rejects(upgraded.run(()=>{upgraded.state.center.sessions[0].roomId='missing';upgraded.state.center.counter=99;upgraded.state.users[0].lastLogin='must roll back';upgraded.save();}),error=>error.code==='23503');
+      assert.deepEqual(await upgraded.run(()=>upgraded.state),seed);
+      await assert.rejects(upgraded.run(()=>{upgraded.state.center.courses=[];upgraded.save();}),error=>error.code==='23503');
+      assert.deepEqual(await upgraded.run(()=>upgraded.state),seed);
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');const query=client.query.bind(client);
+      client.query=async(...args)=>{const result=await query(...args);if(args[0].includes('to_jsonb(app_state)'))await upgraded.run(()=>{upgraded.state.center.sessions[0].topic='New topic';upgraded.state.center.attendance[0].status='late';upgraded.save();});return result;};
+      assert.deepEqual(await readPostgresSnapshot(client,options.schema),seed);await query('COMMIT');client.query=query;
+      const expected=structuredClone(seed);expected.center.sessions[0].topic='New topic';expected.center.attendance[0].status='late';await upgraded.close();const reopened=await openPostgresDatabase(options);try{assert.deepEqual(await reopened.run(()=>reopened.state),expected);}finally{await reopened.close();}
+    }finally{await upgraded.close();}
+  }finally{await client.end();}
+});
+
+test('invalid schedule references roll back legacy migration and preserve source data',enabled,async t=>{
+ for(const scenario of ['duplicate','subject','course','branch','room','class'])await t.test(scenario,async child=>{
+  const seed=initialState(null,{});seed.center={branches:[{id:'b'}],subjects:[{id:'s'}],courses:[{id:'co',subjectId:scenario==='subject'?'missing':'s'}],rooms:[{id:'r',branchId:scenario==='branch'?'missing':'b'}],classes:[{id:'c',branchId:'b',teacherId:seed.users[1].id,courseId:scenario==='course'?'missing':'co'}],sessions:[{id:'lesson',classId:scenario==='class'?'missing':'c',roomId:scenario==='room'?'missing':'r'}]};
+  if(scenario==='duplicate')seed.center.subjects.push({id:'s'});
+  const{client,schema,options}=await legacyFixture(child,seed);await assert.rejects(openPostgresDatabase(options),error=>scenario==='duplicate'?/duplicate center ID/.test(error.message):error.code==='23503');assert.deepEqual((await client.query(`SELECT payload FROM "${schema}".app_state`)).rows[0].payload,seed);assert.equal((await client.query('SELECT to_regclass($1) AS name',[`"${schema}".class_sessions`])).rows[0].name,null);
+ });
+});
+
+test('two APIs cannot schedule the same room and teacher concurrently',enabled,async t=>{
+ const seed=initialState(null,{}),teacher=seed.users.find(user=>user.role==='teacher');
+ seed.center={branches:[{id:'b',name:'Branch',active:true}],subjects:[{id:'s',name:'Subject',active:true}],courses:[{id:'co',subjectId:'s',name:'Course',active:true}],rooms:[{id:'r',branchId:'b',name:'Room',capacity:10,active:true}],classes:[{id:'c1',branchId:'b',teacherId:teacher.id,courseId:'co',capacity:4,active:true},{id:'c2',branchId:'b',teacherId:teacher.id,courseId:'co',capacity:4,active:true}],enrollments:[],sessions:[]};
+ const{db,options}=await fixture(t,()=>seed),other=await openPostgresDatabase(options);const servers=[createApplication({database:db}),createApplication({database:other})];
+ try{
+  for(const server of servers){server.listen(0,'127.0.0.1');await once(server,'listening');}
+  const post=async(index,path,input,token)=>{const response=await fetch(`http://127.0.0.1:${servers[index].address().port}${path}`,{method:'POST',headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:JSON.stringify(input)});return{status:response.status,body:await response.json()};};
+  const login=await post(0,'/api/auth/login',{username:'admin',password:'123456'});assert.equal(login.status,200);const token=login.body.data.token;
+  const lesson={roomId:'r',topic:'Concurrent lesson',startsAt:'2030-01-01T10:00:00Z',endsAt:'2030-01-01T11:00:00Z',active:true};const results=await Promise.all([post(0,'/api/v1/sessions',{...lesson,classId:'c1'},token),post(1,'/api/v1/sessions',{...lesson,classId:'c2'},token)]);
+  assert.deepEqual(results.map(result=>result.status).sort(),[200,409]);assert.equal(await db.run(()=>db.state.center.sessions.length),1);assert.equal(await other.run(()=>other.state.center.sessions.length),1);
+  const client=new pg.Client({connectionString:options.connectionString});await client.connect();try{assert.equal((await client.query(`SELECT count(*) FROM "${options.schema}".class_sessions`)).rows[0].count,'1');}finally{await client.end();}
+ }finally{for(const server of servers){server.closeAllConnections();server.close();await server.databaseClosed;}}
 });

@@ -141,3 +141,10 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Full PostgreSQL 81/81; final targeted PostgreSQL 23/23 including two-API last-seat race (one success / one 409). Default SQLite 58 passed. Migration fidelity, invalid references/duplicates, cross-domain rollback, restart and concurrent backup tested.
 - [x] Actual local DB upgraded to v5 after private backup/preview/restore rehearsal; full state and export matched source. Live health, login, center/student reads and logout passed; no password reset. Private backups retained; API and local PostgreSQL running.
 - [ ] Next: rooms/subjects/courses/class sessions normalization and scoped SQL center reads. Global-lock redesign and sustained/production acceptance remain pending. Guide: API docs/postgres-center.md.
+
+## PG-SCHEDULE-01 — 2026-11-13
+- [x] subjects/courses/rooms/class_sessions row storage with preserved profiles/order/history/time strings; added course/subject, room/branch, class/course and lesson/class/room references/indexes. Calendar sessions stay separate from authentication sessions.
+- [x] Transactional v1-v5 -> v6 migration, legacy v5 reconstruction, seven-collection packed guards and v1-v6 repeatable-read exports. Deferred references are checked before migration ALTER operations; invalid links/duplicates roll back. Global lock and backend authorization/capacity/schedule rules retained.
+- [x] Full PostgreSQL 90/90; final targeted PostgreSQL 32/32 including two-API room/teacher race (one success / one 409). SQLite regression 58 passed. History, old storage export, cross-domain rollback, concurrent backup and reopen verified.
+- [x] Actual local DB upgraded v5 -> v6 after private backup/preview/restore rehearsal; full state/export matched source. Live health, login, all seven center reads/counts and logout passed. No password reset; API/local PostgreSQL running, private backups retained.
+- [ ] Next: scoped SQL center reads and attendance/workflow normalization. Global-lock redesign and sustained/production acceptance remain pending. Guide: API docs/postgres-schedule.md.
