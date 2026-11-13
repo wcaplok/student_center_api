@@ -203,3 +203,5 @@ Notification/enrollment-request storage v12 and recovery: [guide](docs/postgres-
 Notification/enrollment-request SQL scopes and limits: [guide](docs/postgres-operations-queries.md).
 
 Attendance/leave/makeup SQL scopes and limits: [guide](docs/postgres-workflow-queries.md).
+
+Makeup-option and attendance-report SQL reads: [guide](docs/postgres-workflow-planning.md).

@@ -69,8 +69,8 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
       const operationsKinds = {'/api/v1/notifications':'inbox','/api/v1/notifications/options':'options','/api/v1/notifications/preferences':'preferences','/api/v1/notifications/settings':'settings','/api/v1/notifications/deliveries':'deliveries','/api/v1/enrollment-requests':'requests'};
       const operationsRead = method === 'GET' && Object.hasOwn(operationsKinds,path) ? {kind: operationsKinds[path], branchId: url.searchParams.get('branchId') || null} : null;
       const attendanceRead = method === 'GET' && path.match(/^\/api\/v1\/sessions\/([^/]+)\/attendance$/);
-      const workflowKinds = {'/api/v1/leave-requests':'leave','/api/v1/makeup-bookings':'bookings','/api/v1/makeup-absences':'absences'};
-      const workflowRead = attendanceRead ? {kind: 'attendance', id: attendanceRead[1]} : method === 'GET' && Object.hasOwn(workflowKinds,path) ? {kind: workflowKinds[path]} : null;
+      const workflowKinds = {'/api/v1/leave-requests':'leave','/api/v1/makeup-bookings':'bookings','/api/v1/makeup-absences':'absences','/api/v1/makeup-options':'options','/api/v1/reports/attendance':'report'};
+      const workflowRead = attendanceRead ? {kind: 'attendance', id: attendanceRead[1]} : method === 'GET' && Object.hasOwn(workflowKinds,path) ? {kind: workflowKinds[path], studentId: url.searchParams.get('studentId'), sourceSessionId: url.searchParams.get('sourceSessionId')} : null;
       const identityReadsOnly = studentReadsOnly || !!centerRead || !!financeRead || !!learningRead || !!operationsRead || !!workflowRead || (method === 'GET' && path === '/api/auth/me');
       let result;
       if (method === 'OPTIONS') result = { status: 204 };

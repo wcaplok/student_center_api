@@ -1,6 +1,8 @@
+import {readWorkflowPlanning} from './postgres-workflow-planning-queries.mjs';
 import {classAccess, linkedStudents} from '../../modules/access/policy.mjs';
 
 export async function readScopedWorkflow(client, schema, user, selection) {
+  if (['options','report'].includes(selection.kind)) return readWorkflowPlanning(client,schema,user,selection);
   const state = {students: [], center: {sessions: [], classes: [], enrollments: [], attendance: [], leaveRequests: [], makeupBookings: []}};
   if (!user) return state;
   const center = state.center, own = linkedStudents(user), family = ['parent','student'].includes(user.role);
