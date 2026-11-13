@@ -1,3 +1,4 @@
+import {readScopedLearning} from './postgres-learning-queries.mjs';
 import {createQuizTables,readQuiz,writeQuiz,packQuiz,quizResources} from './postgres-quizzes.mjs';
 import {createHomeworkTables,readHomework,writeHomework,packHomework,homeworkResources} from './postgres-homework.mjs';
 import {readScopedFinance} from './postgres-finance-queries.mjs';
@@ -190,31 +191,32 @@ export async function openPostgresDatabase({
         find: id => queryStudentById(current.connection, schema, id),
       } : undefined;
     },
-    save() { if (context().studentReadsOnly || context().identityReadsOnly || context().centerRead || context().financeRead) throw new Error('Read query transaction cannot write'); context().dirty = true; },
-    async run(work, { studentReadsOnly = false, identityReadsOnly = false, sessionKey = null, centerRead = null, financeRead = null } = {}) {
+    save() { if (context().studentReadsOnly || context().identityReadsOnly || context().centerRead || context().financeRead || context().learningRead) throw new Error('Read query transaction cannot write'); context().dirty = true; },
+    async run(work, { studentReadsOnly = false, identityReadsOnly = false, sessionKey = null, centerRead = null, financeRead = null, learningRead = null } = {}) {
       if (storage.getStore()) throw new Error('Nested database transactions are not supported');
       const connection = await pool.connect();
       try {
         await connection.query('BEGIN');
-        const result = await connection.query(`SELECT CASE WHEN $1::boolean THEN jsonb_build_object('users','[]'::jsonb,'sessions','[]'::jsonb,'students','[]'::jsonb) ELSE payload END AS payload,storage_version FROM ${table} WHERE id=1 FOR UPDATE`,[!!(centerRead || financeRead)]);
+        const result = await connection.query(`SELECT CASE WHEN $1::boolean THEN jsonb_build_object('users','[]'::jsonb,'sessions','[]'::jsonb,'students','[]'::jsonb) ELSE payload END AS payload,storage_version FROM ${table} WHERE id=1 FOR UPDATE`,[!!(centerRead || financeRead || learningRead)]);
         if (!result.rowCount) throw new Error('Application data is missing');
         if (result.rows[0].storage_version !== 11) throw new Error('Unsupported PostgreSQL storage version');
-        const studentRows = studentReadsOnly || identityReadsOnly || centerRead || financeRead ? [] : await readStudents(connection, schema, true);
+        const studentRows = studentReadsOnly || identityReadsOnly || centerRead || financeRead || learningRead ? [] : await readStudents(connection, schema, true);
         const students = studentRows.map(row => row.profile);
-        const identity = (identityReadsOnly || financeRead) ? await readIdentityForSession(connection, schema, sessionKey) : await readIdentity(connection, schema);
+        const identity = (identityReadsOnly || financeRead || learningRead) ? await readIdentityForSession(connection, schema, sessionKey) : await readIdentity(connection, schema);
         const beforeIdentity = structuredClone(identity);
-        const centerData = (centerRead || financeRead)?{center:undefined,rows:{}}:await readCenter(connection, schema, result.rows[0].payload.center);
-        const workflowData = (centerRead || financeRead)?{center:undefined,rows:{}}:await readWorkflows(connection,schema,centerData.center);
-        const financeData=(centerRead || financeRead)?{center:undefined,rows:{}}:await readFinance(connection,schema,workflowData.center);
-        const billingData=(centerRead || financeRead)?{center:undefined,rows:{}}:await readBilling(connection,schema,financeData.center);
-        const homeworkData=(centerRead || financeRead)?{center:undefined,rows:{}}:await readHomework(connection,schema,billingData.center);
-        const quizData=(centerRead || financeRead)?{center:undefined,rows:{}}:await readQuiz(connection,schema,homeworkData.center);
-        const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly, identityReadsOnly, centerRead, financeRead };
+        const centerData = (centerRead || financeRead || learningRead)?{center:undefined,rows:{}}:await readCenter(connection, schema, result.rows[0].payload.center);
+        const workflowData = (centerRead || financeRead || learningRead)?{center:undefined,rows:{}}:await readWorkflows(connection,schema,centerData.center);
+        const financeData=(centerRead || financeRead || learningRead)?{center:undefined,rows:{}}:await readFinance(connection,schema,workflowData.center);
+        const billingData=(centerRead || financeRead || learningRead)?{center:undefined,rows:{}}:await readBilling(connection,schema,financeData.center);
+        const homeworkData=(centerRead || financeRead || learningRead)?{center:undefined,rows:{}}:await readHomework(connection,schema,billingData.center);
+        const quizData=(centerRead || financeRead || learningRead)?{center:undefined,rows:{}}:await readQuiz(connection,schema,homeworkData.center);
+        const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly, identityReadsOnly, centerRead, financeRead, learningRead };
         if (Object.hasOwn(current.state, 'center')) current.state.center = quizData.center;
         const beforeCenter = structuredClone(quizData.center);
         if (financeRead) Object.assign(current.state, await readScopedFinance(connection, schema, identity.users[0], financeRead));
+        if (learningRead) Object.assign(current.state, await readScopedLearning(connection, schema, identity.users[0], learningRead));
         if(centerRead)Object.defineProperty(current.state,'center',{get(){throw new Error('Full center hydration is disabled for this query');}});
-        if (!financeRead && (studentReadsOnly || identityReadsOnly || centerRead)) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
+        if (!financeRead && !learningRead && (studentReadsOnly || identityReadsOnly || centerRead)) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
         const beforeStudents = structuredClone(students);
         const value = await storage.run(current, work);
         if (current.dirty) {

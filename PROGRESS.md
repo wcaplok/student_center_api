@@ -189,3 +189,9 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] Transactional v1-v10 -> v11 migration and v1-v11 repeatable-read export. PostgreSQL 136/136; SQLite 58 pass / 34 PG-only skip. Migration rollback, snapshot independence, concurrent backup/reopen and two-API resume/answer conflict/idempotent submission/attempt limit verified.
 - [x] Actual local v10 -> v11 after private backup/preview/export/restore and exact state comparison. Live health/login/bank/quiz/homework/learning/finance/logout passed; API/PG running. No live attempt, grade, financial transaction or password reset.
 - [ ] Next: scoped SQL homework/learning reads. Question/answer snapshots remain embedded; notifications/enrollment-change records, global-lock redesign and production acceptance remain pending. Guide: API docs/postgres-quizzes.md.
+
+## PG-LEARNING-QUERY-01 - 2026-11-13
+- [x] Scoped SQL assignment list, own submission, submission list and learning-report reads with exact identity and relevant class/enrollment/student metadata. Submission views exclude file bytes; report state excludes answer text, attachments, grade history and quiz questions/answers.
+- [x] Existing backend lifecycle, publication, grading/release, date/filter and error behavior retained. Guarded read mode rejects saves; storage v11 unchanged and no UI/config/data migration.
+- [x] PostgreSQL 137/137; SQLite 58 pass / 35 PG-only skip. New 181-response six-role/anonymous SQL-vs-SQLite parity covers paused history, drafts, retained submissions, empty/outside filters and unpublished quiz scores. Live health/login/study/learning/finance/logout passed.
+- [ ] Next: scoped private-file download and question-bank reads. Those endpoints retain their original authorized path; quiz GET expiry, global-lock redesign, remaining notification/enrollment normalization and production acceptance remain pending. Guide: API docs/postgres-learning-queries.md.

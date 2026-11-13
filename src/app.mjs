@@ -62,7 +62,9 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
       const centerRead=centerMatchRead?{resource:centerMatchRead[1],id:centerMatchRead[2]}:null;
       const chargeRead = method === 'GET' && path.match(/^\/api\/v1\/charges(?:\/([^/]+))?$/);
       const financeRead = chargeRead ? {kind: 'ledger', id: chargeRead[1]} : method === 'GET' && path === '/api/v1/reports/finance' ? {kind: 'report'} : null;
-      const identityReadsOnly = studentReadsOnly || !!centerRead || !!financeRead || (method === 'GET' && path === '/api/auth/me');
+      const submissionRead = method === 'GET' && path.match(/^\/api\/v1\/assignments\/([^/]+)\/(submission|submissions)$/);
+      const learningRead = submissionRead ? {kind: submissionRead[2], id: submissionRead[1]} : method === 'GET' && path === '/api/v1/assignments' ? {kind: 'assignments'} : method === 'GET' && path === '/api/v1/reports/learning' ? {kind: 'report'} : null;
+      const identityReadsOnly = studentReadsOnly || !!centerRead || !!financeRead || !!learningRead || (method === 'GET' && path === '/api/auth/me');
       let result;
       if (method === 'OPTIONS') result = { status: 204 };
       else if (path === '/api/health/live' && method === 'GET') result = apiResult({ status: 'ok' });
@@ -131,7 +133,7 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
           return handleStudents({ db, user, req, path, method, url, auth });
         }
         fail(404, 'API endpoint not found');
-      }, { studentReadsOnly, identityReadsOnly, sessionKey: identityReadsOnly ? sessionKey(req) : null, centerRead, financeRead });
+      }, { studentReadsOnly, identityReadsOnly, sessionKey: identityReadsOnly ? sessionKey(req) : null, centerRead, financeRead, learningRead });
       if (result.status === 204) { res.writeHead(204); res.end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ code: 200, ...result }));
