@@ -165,3 +165,9 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] PostgreSQL 108/108; SQLite 58 pass / 26 PG-only skip. Legacy failure/rollback, deleted-actor history, concurrent backup and reopen tested. Two-API receipt/refund retries dedupe; overpayment/over-refund races produce one success / one 409 with reconciled ledger totals.
 - [x] Actual local DB upgraded v7 -> v8 after private backup/preview/restore rehearsal; full state/export matched source. Live health/login/ledger/report/logout passed; tuition view matched source through the same ledger function. No live financial test transaction or password reset; API/PG running.
 - [ ] Next: scoped SQL finance/report reads and billing metadata or learning-record normalization. Global-lock redesign and sustained/production acceptance pending. Guide: API docs/postgres-finance.md.
+
+## PG-BILLING-01 - 2026-11-13
+- [x] Billing plans/runs and ordered run-charge links stored in relational tables; full history, waivers, IDs and ordering preserved. Deferred references and actor/request uniqueness added without changing business rules.
+- [x] Transactional v1-v8 -> v9 migration and v1-v9 repeatable-read export. PostgreSQL 116/116; SQLite 58 pass / 28 PG-only skip. Migration failure rollback, history, concurrent backup and reopen verified.
+- [x] Actual local v8 -> v9 upgrade after private backup/preview/restore and complete state/export comparison. Live health/login/ledger/report/plans/logout passed. API/PG running; no live financial test transaction or password reset.
+- [ ] Next: scoped SQL finance/report reads, then remaining learning records. Finance reads still hydrate the existing model; global-lock redesign and production acceptance pending. Guide: API docs/postgres-billing.md.

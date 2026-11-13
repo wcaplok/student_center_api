@@ -41,3 +41,5 @@ The local API was stopped and its v7 state privately backed up before schema edi
 The actual local database was upgraded to v8. Reconstructed state and a fresh export matched the saved source completely. After restart, health, administrator authentication, the tuition list and finance report passed; the live tuition-list result matched the pre-upgrade state evaluated by the same handleFinance function. Logout and subsequent denial passed. No financial test transaction was created in the live database and no password was reset. Private backups are retained; local API/PostgreSQL remain running. No unrelated service or external/production deployment changed.
 
 Next: scoped SQL ledger/report reads and relational billing-plan/run metadata or learning records; global-lock redesign and sustained/production acceptance remain separate work.
+
+Follow-up: storage v9 extracts billing plans/runs; see [billing storage](postgres-billing.md). Scoped SQL finance/report reads remain pending.

@@ -185,3 +185,5 @@ Subjects/courses/rooms/class sessions and storage v6 upgrade: [guide](docs/postg
 Scoped center SQL reads and attendance/leave/makeup storage v7: [guide](docs/postgres-workflows.md).
 
 Tuition charges/payments/refunds/adjustments/audit and storage v8: [guide](docs/postgres-finance.md).
+
+Billing storage v9 and migration/recovery: [guide](docs/postgres-billing.md).

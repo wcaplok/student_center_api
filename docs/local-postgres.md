@@ -43,3 +43,5 @@ The local database was subsequently upgraded to v6 after private backup/restore 
 Current local storage is v7 after private backup/restore rehearsal and verified workflow extraction. See [workflow/query guide](postgres-workflows.md).
 
 Current local storage is v8 after private backup/restore rehearsal and verified ledger extraction. See [finance storage](postgres-finance.md).
+
+Latest verified local storage: v9 (billing plans/runs), after private backup, preview/restore and full state/export comparison.
