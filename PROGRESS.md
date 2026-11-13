@@ -183,3 +183,9 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] Transactional v1-v9 -> v10 migration and v1-v10 repeatable-read export. PostgreSQL 127/127; SQLite 58 pass / 31 PG-only skip. Invalid references/duplicates rollback, legacy metadata recovery, cross-domain rollback, concurrent backup and reopen verified.
 - [x] Actual local v9 -> v10 after private backup/preview/export/restore and complete state comparison. Live health/login/homework/learning/finance reads/logout passed. No live submission/grade or password reset; API/PG running.
 - [ ] Next: quiz/question-bank/attempt row storage, then scoped homework reads. Files remain private base64 profiles, versions embedded; global lock and production acceptance remain pending. Guide: API docs/postgres-homework.md.
+
+## PG-QUIZ-01 - 2026-11-13
+- [x] questionBank/quizzes/quizAttempts moved to authoritative PostgreSQL rows with preserved bank history, immutable question/option/answer snapshots, scores, deadlines, IDs and order. Deferred ownership references and one-open-attempt uniqueness added.
+- [x] Transactional v1-v10 -> v11 migration and v1-v11 repeatable-read export. PostgreSQL 136/136; SQLite 58 pass / 34 PG-only skip. Migration rollback, snapshot independence, concurrent backup/reopen and two-API resume/answer conflict/idempotent submission/attempt limit verified.
+- [x] Actual local v10 -> v11 after private backup/preview/export/restore and exact state comparison. Live health/login/bank/quiz/homework/learning/finance/logout passed; API/PG running. No live attempt, grade, financial transaction or password reset.
+- [ ] Next: scoped SQL homework/learning reads. Question/answer snapshots remain embedded; notifications/enrollment-change records, global-lock redesign and production acceptance remain pending. Guide: API docs/postgres-quizzes.md.

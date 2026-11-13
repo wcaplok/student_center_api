@@ -1,3 +1,4 @@
+import {createQuizTables,readQuiz,writeQuiz,packQuiz,quizResources} from './postgres-quizzes.mjs';
 import {createHomeworkTables,readHomework,writeHomework,packHomework,homeworkResources} from './postgres-homework.mjs';
 import {readScopedFinance} from './postgres-finance-queries.mjs';
 import {createBillingTables,readBilling,writeBilling,packBilling,billingResources,validateBillingReferences} from './postgres-billing.mjs';
@@ -74,7 +75,7 @@ export async function openPostgresDatabase({
     await client.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS storage_version SMALLINT NOT NULL DEFAULT 1`);
     const migration = await client.query(`SELECT payload, storage_version FROM ${table} WHERE id = 1 FOR UPDATE`);
     const row = migration.rows[0];
-    if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(row.storage_version)) throw new Error('Unsupported PostgreSQL storage version');
+    if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(row.storage_version)) throw new Error('Unsupported PostgreSQL storage version');
     await createStudentTable(client, schema);
     await prepareStudentSearch(client, schema);
     if (row.storage_version === 1) {
@@ -126,12 +127,18 @@ export async function openPostgresDatabase({
       if(occupied.rowCount)throw Error('Homework migration target is not empty');
       await writeHomework(client,schema,undefined,row.payload.center);
     }else await readHomework(client,schema,row.payload.center);
+    if(row.storage_version<11){
+      await createQuizTables(client,schema);
+      const occupied=await client.query(`SELECT 1 FROM "${schema}".study_question_bank UNION ALL SELECT 1 FROM "${schema}".study_quizzes UNION ALL SELECT 1 FROM "${schema}".study_quiz_attempts LIMIT 1`);
+      if(occupied.rowCount)throw Error('Quiz migration target is not empty');
+      await writeQuiz(client,schema,undefined,row.payload.center);
+    }else await readQuiz(client,schema,row.payload.center);
     const constraint = await client.query('SELECT 1 FROM pg_constraint WHERE conrelid=$1::regclass AND conname=$2', [table, 'students_extracted']);
-    if (row.storage_version !== 10) {
+    if (row.storage_version !== 11) {
       if (constraint.rowCount) await client.query(`ALTER TABLE ${table} DROP CONSTRAINT students_extracted`);
-      await client.query(`UPDATE ${table} SET storage_version=10, payload=jsonb_set(jsonb_set(payload,'{users}','[]'::jsonb),'{sessions}','[]'::jsonb) WHERE id=1`);
+      await client.query(`UPDATE ${table} SET storage_version=11, payload=jsonb_set(jsonb_set(payload,'{users}','[]'::jsonb),'{sessions}','[]'::jsonb) WHERE id=1`);
     }
-    if (row.storage_version !== 10 || !constraint.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT students_extracted CHECK(storage_version=10 AND payload->'students'='[]'::jsonb AND payload->'users'='[]'::jsonb AND payload->'sessions'='[]'::jsonb)`);
+    if (row.storage_version !== 11 || !constraint.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT students_extracted CHECK(storage_version=11 AND payload->'students'='[]'::jsonb AND payload->'users'='[]'::jsonb AND payload->'sessions'='[]'::jsonb)`);
     if (row.storage_version < 6 && Object.hasOwn(row.payload, 'center')) await client.query(`UPDATE ${table} SET payload=jsonb_set(payload,'{center}',$1::jsonb) WHERE id=1`, [JSON.stringify(packCenter(originalCenter))]);
     if (row.storage_version < 7 && Object.hasOwn(row.payload,'center')) {
       const packed=(await client.query(`SELECT payload->'center' AS center FROM ${table} WHERE id=1`)).rows[0].center;
@@ -157,6 +164,12 @@ export async function openPostgresDatabase({
     }
     const homeworkGuard=await client.query('SELECT 1 FROM pg_constraint WHERE conrelid=$1::regclass AND conname=$2',[table,'homework_extracted']);
     if(!homeworkGuard.rowCount)await client.query(`ALTER TABLE ${table} ADD CONSTRAINT homework_extracted CHECK(${homeworkResources.map(key=>`(NOT ((payload->'center') ? '${key}') OR payload#>'{center,${key}}'='[]'::jsonb)`).join(' AND ')})`);
+    if(row.storage_version<11&&Object.hasOwn(row.payload,'center')){
+      const packed=(await client.query(`SELECT payload->'center' AS center FROM ${table} WHERE id=1`)).rows[0].center;
+      await client.query(`UPDATE ${table} SET payload=jsonb_set(payload,'{center}',$1::jsonb) WHERE id=1`,[JSON.stringify(packQuiz(packed))]);
+    }
+    const quizGuard=await client.query('SELECT 1 FROM pg_constraint WHERE conrelid=$1::regclass AND conname=$2',[table,'quizzes_extracted']);
+    if(!quizGuard.rowCount)await client.query(`ALTER TABLE ${table} ADD CONSTRAINT quizzes_extracted CHECK(${quizResources.map(key=>`(NOT ((payload->'center') ? '${key}') OR payload#>'{center,${key}}'='[]'::jsonb)`).join(' AND ')})`);
     const centerGuard=await client.query('SELECT 1 FROM pg_constraint WHERE conrelid=$1::regclass AND conname=$2',[table,'center_extracted']);
     if (row.storage_version < 6 && centerGuard.rowCount) await client.query(`ALTER TABLE ${table} DROP CONSTRAINT center_extracted`);
     if (row.storage_version < 6 || !centerGuard.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT center_extracted CHECK(${centerResources.map(key=>`(NOT ((payload->'center') ? '${key}') OR payload#>'{center,${key}}'='[]'::jsonb)`).join(' AND ')})`);
@@ -185,7 +198,7 @@ export async function openPostgresDatabase({
         await connection.query('BEGIN');
         const result = await connection.query(`SELECT CASE WHEN $1::boolean THEN jsonb_build_object('users','[]'::jsonb,'sessions','[]'::jsonb,'students','[]'::jsonb) ELSE payload END AS payload,storage_version FROM ${table} WHERE id=1 FOR UPDATE`,[!!(centerRead || financeRead)]);
         if (!result.rowCount) throw new Error('Application data is missing');
-        if (result.rows[0].storage_version !== 10) throw new Error('Unsupported PostgreSQL storage version');
+        if (result.rows[0].storage_version !== 11) throw new Error('Unsupported PostgreSQL storage version');
         const studentRows = studentReadsOnly || identityReadsOnly || centerRead || financeRead ? [] : await readStudents(connection, schema, true);
         const students = studentRows.map(row => row.profile);
         const identity = (identityReadsOnly || financeRead) ? await readIdentityForSession(connection, schema, sessionKey) : await readIdentity(connection, schema);
@@ -195,9 +208,10 @@ export async function openPostgresDatabase({
         const financeData=(centerRead || financeRead)?{center:undefined,rows:{}}:await readFinance(connection,schema,workflowData.center);
         const billingData=(centerRead || financeRead)?{center:undefined,rows:{}}:await readBilling(connection,schema,financeData.center);
         const homeworkData=(centerRead || financeRead)?{center:undefined,rows:{}}:await readHomework(connection,schema,billingData.center);
+        const quizData=(centerRead || financeRead)?{center:undefined,rows:{}}:await readQuiz(connection,schema,homeworkData.center);
         const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly, identityReadsOnly, centerRead, financeRead };
-        if (Object.hasOwn(current.state, 'center')) current.state.center = homeworkData.center;
-        const beforeCenter = structuredClone(homeworkData.center);
+        if (Object.hasOwn(current.state, 'center')) current.state.center = quizData.center;
+        const beforeCenter = structuredClone(quizData.center);
         if (financeRead) Object.assign(current.state, await readScopedFinance(connection, schema, identity.users[0], financeRead));
         if(centerRead)Object.defineProperty(current.state,'center',{get(){throw new Error('Full center hydration is disabled for this query');}});
         if (!financeRead && (studentReadsOnly || identityReadsOnly || centerRead)) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
@@ -212,7 +226,8 @@ export async function openPostgresDatabase({
           await writeFinance(connection,schema,beforeCenter,current.state.center,financeData.rows);
           await writeBilling(connection,schema,beforeCenter,current.state.center,billingData.rows);
           await writeHomework(connection,schema,beforeCenter,current.state.center,homeworkData.rows);
-          await connection.query(`UPDATE ${table} SET payload = $1::jsonb, revision = revision + 1 WHERE id = 1`, [JSON.stringify({ ...current.state, ...(Object.hasOwn(current.state, 'center') ? { center: packHomework(packBilling(packFinance(packWorkflows(packCenter(current.state.center))))) } : {}), students: [], users: [], sessions: [] })]);
+          await writeQuiz(connection,schema,beforeCenter,current.state.center,quizData.rows);
+          await connection.query(`UPDATE ${table} SET payload = $1::jsonb, revision = revision + 1 WHERE id = 1`, [JSON.stringify({ ...current.state, ...(Object.hasOwn(current.state, 'center') ? { center: packQuiz(packHomework(packBilling(packFinance(packWorkflows(packCenter(current.state.center)))))) } : {}), students: [], users: [], sessions: [] })]);
         }
         await connection.query('COMMIT');
         return value;

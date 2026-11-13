@@ -27,3 +27,5 @@ Verified on an isolated local PostgreSQL 18 cluster: 61/61 tests passed with TES
 Current exporter supports storage v1-v9, including relational billing plans/runs and ordered run-charge links. See [billing storage](postgres-billing.md).
 
 Current exporter supports storage v1-v10 and reconstructs relational assignments, submissions and private submission files. app_state alone is incomplete. See [homework storage](postgres-homework.md).
+
+Current exporter supports storage v1-v11, reconstructing relational question-bank, quiz and attempt profiles. app_state alone is incomplete. See [quiz storage](postgres-quizzes.md).

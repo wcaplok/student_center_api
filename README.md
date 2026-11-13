@@ -191,3 +191,5 @@ Billing storage v9 and migration/recovery: [guide](docs/postgres-billing.md).
 Scoped finance read implementation and limits: [guide](docs/postgres-finance-queries.md).
 
 Homework storage v10 and migration/recovery: [guide](docs/postgres-homework.md).
+
+Quiz storage v11 and migration/recovery: [guide](docs/postgres-quizzes.md).
