@@ -21,3 +21,5 @@ The global app_state lock remains. Large authorized bank sets are still loaded, 
 Full isolated PostgreSQL 138/138 passed; SQLite 58 passed / 36 PostgreSQL-only skipped. Added 205 SQL/SQLite HTTP comparisons across six roles and anonymous access: owner drafts, submitted/other-student/outside-class files, unattached/orphan/missing files, colleague questions, archived/inactive subject/course/class cases, options/detail/search/filter semantics, reassignment, removed parent links, disabled account and expired session. Instrumentation verifies at most one file/submission, no answer text, no unauthorized file bytes, no bank history, subject scope and write rejection. Existing business/privacy and multi-API races pass.
 
 Live local health/login/bank/options/quiz/homework/learning/finance/logout checks passed; a missing private file returns 404. No real attachment, submission, grade or financial transaction was created. API/PostgreSQL remain running at storage v11.
+
+Follow-up: notification/enrollment-request row storage v12 is implemented. See [operations storage](postgres-operations.md).

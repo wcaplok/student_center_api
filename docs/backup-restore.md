@@ -29,3 +29,5 @@ Current exporter supports storage v1-v9, including relational billing plans/runs
 Current exporter supports storage v1-v10 and reconstructs relational assignments, submissions and private submission files. app_state alone is incomplete. See [homework storage](postgres-homework.md).
 
 Current exporter supports storage v1-v11, reconstructing relational question-bank, quiz and attempt profiles. app_state alone is incomplete. See [quiz storage](postgres-quizzes.md).
+
+Current exporter supports storage v1-v12, reconstructing notification events/preferences/policies/audit/inbox/deliveries and enrollment-change requests. app_state alone is incomplete. See [operations storage](postgres-operations.md).

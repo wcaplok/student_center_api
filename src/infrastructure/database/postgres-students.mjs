@@ -1,3 +1,4 @@
+import {readOperations} from './postgres-operations.mjs';
 import {readQuiz} from './postgres-quizzes.mjs';
 import {readHomework} from './postgres-homework.mjs';
 import {readBilling} from './postgres-billing.mjs';
@@ -51,7 +52,7 @@ export async function readPostgresSnapshot(client, schema = 'public') {
   if (!result.rows.length) throw Error('No application data');
   const row = result.rows[0];
   const version = Number(row.storage_version || 1);
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(version)) throw Error('Unsupported PostgreSQL storage version');
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(version)) throw Error('Unsupported PostgreSQL storage version');
   if (version >= 2) row.payload.students = await readStudents(client, schema);
   if (version >= 4) Object.assign(row.payload, await readIdentity(client, schema));
   if (version >= 5) { const result = await readCenter(client, schema, row.payload.center, version === 5 ? legacyCenterResources : undefined); if (Object.hasOwn(row.payload, 'center')) row.payload.center = result.center; }
@@ -60,5 +61,6 @@ export async function readPostgresSnapshot(client, schema = 'public') {
   if(version>=9){const result=await readBilling(client,schema,row.payload.center);if(Object.hasOwn(row.payload,'center'))row.payload.center=result.center;}
   if(version>=10){const result=await readHomework(client,schema,row.payload.center);if(Object.hasOwn(row.payload,'center'))row.payload.center=result.center;}
   if(version>=11){const result=await readQuiz(client,schema,row.payload.center);if(Object.hasOwn(row.payload,'center'))row.payload.center=result.center;}
+  if(version>=12){const result=await readOperations(client,schema,row.payload.center);if(Object.hasOwn(row.payload,'center'))row.payload.center=result.center;}
   return row.payload;
 }

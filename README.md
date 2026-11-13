@@ -197,3 +197,5 @@ Quiz storage v11 and migration/recovery: [guide](docs/postgres-quizzes.md).
 Scoped homework/learning read implementation and limits: [guide](docs/postgres-learning-queries.md).
 
 Private-file and question-bank SQL scopes: [guide](docs/postgres-private-study-queries.md).
+
+Notification/enrollment-request storage v12 and recovery: [guide](docs/postgres-operations.md).

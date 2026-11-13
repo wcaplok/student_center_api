@@ -49,3 +49,5 @@ Latest verified local storage: v9 (billing plans/runs), after private backup, pr
 Latest verified local storage: v10 (homework rows), upgraded after private backup, preview/restore and full state/export comparison.
 
 Latest verified local storage: v11 (question bank, quizzes and attempts), after private backup, preview/restore and full state/export comparison.
+
+Latest verified local storage: v12 (notification/enrollment-request rows), after private backup, preview/restore and full state/export comparison.
