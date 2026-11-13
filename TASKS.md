@@ -168,3 +168,9 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Transactional v1-v8 -> v9 migration and v1-v9 repeatable-read export. PostgreSQL 116/116; SQLite 58 pass / 28 PG-only skip. Migration failure rollback, history, concurrent backup and reopen verified.
 - [x] Actual local v8 -> v9 upgrade after private backup/preview/restore and complete state/export comparison. Live health/login/ledger/report/plans/logout passed. API/PG running; no live financial test transaction or password reset.
 - [ ] Next: scoped SQL finance/report reads, then remaining learning records. Finance reads still hydrate the existing model; global-lock redesign and production acceptance pending. Guide: API docs/postgres-billing.md.
+
+## PG-FINANCE-QUERY-01 - 2026-11-13
+- [x] Scoped SQL charge list/detail and finance-report reads; exact-session identity, minimal authorized metadata and charge-linked receipts/refunds/adjustments. Unrelated domains are not hydrated; read-mode saves rejected.
+- [x] Existing ledger/report calculations, role checks, date/filter errors and family history behavior retained. Storage v9 unchanged; no data migration or UI change.
+- [x] PostgreSQL 117/117; SQLite 58 pass / 29 PG-only skip. New 134-response six-role/anonymous SQL-vs-SQLite parity covers detail/filter denials, empty classes, history, voids and financial totals. Live health/login/ledger/report/plans/logout passed.
+- [ ] Next: normalize remaining learning records and add scoped learning reads. Global transaction lock, large authorized finance-set hydration and production acceptance remain pending. Guide: API docs/postgres-finance-queries.md.

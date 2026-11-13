@@ -60,7 +60,9 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
       const studentReadsOnly = method === 'GET' && /^\/api\/students(?:\/[^/]+)?$/.test(path);
       const centerMatchRead=method==='GET'&&path.match(/^\/api\/v1\/(branches|rooms|subjects|courses|classes|enrollments|sessions)(?:\/([^/]+))?$/);
       const centerRead=centerMatchRead?{resource:centerMatchRead[1],id:centerMatchRead[2]}:null;
-      const identityReadsOnly = studentReadsOnly || !!centerRead || (method === 'GET' && path === '/api/auth/me');
+      const chargeRead = method === 'GET' && path.match(/^\/api\/v1\/charges(?:\/([^/]+))?$/);
+      const financeRead = chargeRead ? {kind: 'ledger', id: chargeRead[1]} : method === 'GET' && path === '/api/v1/reports/finance' ? {kind: 'report'} : null;
+      const identityReadsOnly = studentReadsOnly || !!centerRead || !!financeRead || (method === 'GET' && path === '/api/auth/me');
       let result;
       if (method === 'OPTIONS') result = { status: 204 };
       else if (path === '/api/health/live' && method === 'GET') result = apiResult({ status: 'ok' });
@@ -129,7 +131,7 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
           return handleStudents({ db, user, req, path, method, url, auth });
         }
         fail(404, 'API endpoint not found');
-      }, { studentReadsOnly, identityReadsOnly, sessionKey: identityReadsOnly ? sessionKey(req) : null, centerRead });
+      }, { studentReadsOnly, identityReadsOnly, sessionKey: identityReadsOnly ? sessionKey(req) : null, centerRead, financeRead });
       if (result.status === 204) { res.writeHead(204); res.end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ code: 200, ...result }));

@@ -187,3 +187,5 @@ Scoped center SQL reads and attendance/leave/makeup storage v7: [guide](docs/pos
 Tuition charges/payments/refunds/adjustments/audit and storage v8: [guide](docs/postgres-finance.md).
 
 Billing storage v9 and migration/recovery: [guide](docs/postgres-billing.md).
+
+Scoped finance read implementation and limits: [guide](docs/postgres-finance-queries.md).

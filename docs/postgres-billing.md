@@ -9,3 +9,5 @@ This stage preserves billing coverage, preview fingerprints, idempotency, waiver
 Verification: isolated PostgreSQL 116/116 passed; SQLite 58 passed / 28 PostgreSQL-only skipped. Added v8 migration, exact history/order/link fidelity, invalid-link/rate rollback, concurrent repeatable-read export and reopen checks. Invalid legacy class/plan/charge references, duplicate IDs/request keys and rates abort without modifying source. Existing billing coverage and financial race suites pass.
 
 Actual local database upgraded v8 -> v9 after private backup, separate preview/export/restore rehearsal and full state comparison. Live health, login, ledger, finance report, billing-plan reads and logout passed. No live financial transaction or password reset was performed. Private backups retained; API and PostgreSQL running.
+
+Follow-up: scoped SQL finance reads are implemented; see [finance reads](postgres-finance-queries.md).
