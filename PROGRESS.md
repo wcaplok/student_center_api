@@ -213,3 +213,9 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] Existing recipient/manager/family policy, enrollment-class scope, inherited settings/audit ordering and delivery filter/page contract retained. Storage v12 unchanged; mutations and Zalo/push connectivity unchanged.
 - [x] PostgreSQL 151/151; SQLite 58 pass / 40 PG-only skip. New 159-response SQL-vs-SQLite parity covers six roles, legacy/history, branch/class mismatches, paging/filter edge cases and immediate scope/account/session revocation. Live health/login/notifications/enrollment/study/finance/logout passed.
 - [ ] Next: scoped attendance/leave/makeup reads. Large authorized delivery sets still use handler filtering/pagination; global lock, SQL pagination and production acceptance remain pending. Guide: API docs/postgres-operations-queries.md.
+
+## PG-WORKFLOW-QUERY-01B - 2026-11-13
+- [x] Scoped SQL attendance GET, leave/booking lists and makeup-absence reads with exact identity, related session/class/lifecycle context and minimal student names. Family attendance excludes sibling entries, audit and unpublished draft content; read-mode saves rejected.
+- [x] Existing attendanceRoster/lifecycle helpers, finalized history, target/source staff visibility, enrichments and errors retained. Storage v12 unchanged; all mutations, makeup options and attendance reports keep their original path.
+- [x] PostgreSQL 152/152; SQLite 58 pass / 41 PG-only skip. New 109-response six-role/anonymous SQL-vs-SQLite parity covers draft/final privacy, paused/withdrawn history, makeup-only access, cancelled/completed bookings, forged parameters and immediate scope/account/session revocation. Live health/login/workflow/related reads/logout passed.
+- [ ] Next: scoped makeup-option and attendance-report reads. Capacity/topic/course/branch/timetable policy unchanged; global lock, pagination and production acceptance remain pending. Guide: API docs/postgres-workflow-queries.md.

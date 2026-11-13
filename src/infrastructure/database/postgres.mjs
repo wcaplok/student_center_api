@@ -1,3 +1,4 @@
+import {readScopedWorkflow} from './postgres-workflow-queries.mjs';
 import {readScopedOperations} from './postgres-operations-queries.mjs';
 import {createOperationsTables,readOperations,writeOperations,packOperations,operationsResources,operationsTables} from './postgres-operations.mjs';
 import {readScopedLearning} from './postgres-learning-queries.mjs';
@@ -205,27 +206,27 @@ export async function openPostgresDatabase({
         find: id => queryStudentById(current.connection, schema, id),
       } : undefined;
     },
-    save() { if (context().studentReadsOnly || context().identityReadsOnly || context().centerRead || context().financeRead || context().learningRead || context().operationsRead) throw new Error('Read query transaction cannot write'); context().dirty = true; },
-    async run(work, { studentReadsOnly = false, identityReadsOnly = false, sessionKey = null, centerRead = null, financeRead = null, learningRead = null, operationsRead = null } = {}) {
+    save() { if (context().studentReadsOnly || context().identityReadsOnly || context().centerRead || context().financeRead || context().learningRead || context().operationsRead || context().workflowRead) throw new Error('Read query transaction cannot write'); context().dirty = true; },
+    async run(work, { studentReadsOnly = false, identityReadsOnly = false, sessionKey = null, centerRead = null, financeRead = null, learningRead = null, operationsRead = null, workflowRead = null } = {}) {
       if (storage.getStore()) throw new Error('Nested database transactions are not supported');
       const connection = await pool.connect();
       try {
         await connection.query('BEGIN');
-        const result = await connection.query(`SELECT CASE WHEN $1::boolean THEN jsonb_build_object('users','[]'::jsonb,'sessions','[]'::jsonb,'students','[]'::jsonb) ELSE payload END AS payload,storage_version FROM ${table} WHERE id=1 FOR UPDATE`,[!!(centerRead || financeRead || learningRead || operationsRead)]);
+        const result = await connection.query(`SELECT CASE WHEN $1::boolean THEN jsonb_build_object('users','[]'::jsonb,'sessions','[]'::jsonb,'students','[]'::jsonb) ELSE payload END AS payload,storage_version FROM ${table} WHERE id=1 FOR UPDATE`,[!!(centerRead || financeRead || learningRead || operationsRead || workflowRead)]);
         if (!result.rowCount) throw new Error('Application data is missing');
         if (result.rows[0].storage_version !== 12) throw new Error('Unsupported PostgreSQL storage version');
-        const studentRows = studentReadsOnly || identityReadsOnly || centerRead || financeRead || learningRead || operationsRead ? [] : await readStudents(connection, schema, true);
+        const studentRows = studentReadsOnly || identityReadsOnly || centerRead || financeRead || learningRead || operationsRead || workflowRead ? [] : await readStudents(connection, schema, true);
         const students = studentRows.map(row => row.profile);
-        const identity = (identityReadsOnly || financeRead || learningRead || operationsRead) ? await readIdentityForSession(connection, schema, sessionKey) : await readIdentity(connection, schema);
+        const identity = (identityReadsOnly || financeRead || learningRead || operationsRead || workflowRead) ? await readIdentityForSession(connection, schema, sessionKey) : await readIdentity(connection, schema);
         const beforeIdentity = structuredClone(identity);
-        const centerData = (centerRead || financeRead || learningRead || operationsRead)?{center:undefined,rows:{}}:await readCenter(connection, schema, result.rows[0].payload.center);
-        const workflowData = (centerRead || financeRead || learningRead || operationsRead)?{center:undefined,rows:{}}:await readWorkflows(connection,schema,centerData.center);
-        const financeData=(centerRead || financeRead || learningRead || operationsRead)?{center:undefined,rows:{}}:await readFinance(connection,schema,workflowData.center);
-        const billingData=(centerRead || financeRead || learningRead || operationsRead)?{center:undefined,rows:{}}:await readBilling(connection,schema,financeData.center);
-        const homeworkData=(centerRead || financeRead || learningRead || operationsRead)?{center:undefined,rows:{}}:await readHomework(connection,schema,billingData.center);
-        const quizData=(centerRead || financeRead || learningRead || operationsRead)?{center:undefined,rows:{}}:await readQuiz(connection,schema,homeworkData.center);
-        const operationsData=(centerRead || financeRead || learningRead || operationsRead)?{center:undefined,rows:{}}:await readOperations(connection,schema,quizData.center);
-        const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly, identityReadsOnly, centerRead, financeRead, learningRead, operationsRead };
+        const centerData = (centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readCenter(connection, schema, result.rows[0].payload.center);
+        const workflowData = (centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readWorkflows(connection,schema,centerData.center);
+        const financeData=(centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readFinance(connection,schema,workflowData.center);
+        const billingData=(centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readBilling(connection,schema,financeData.center);
+        const homeworkData=(centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readHomework(connection,schema,billingData.center);
+        const quizData=(centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readQuiz(connection,schema,homeworkData.center);
+        const operationsData=(centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readOperations(connection,schema,quizData.center);
+        const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly, identityReadsOnly, centerRead, financeRead, learningRead, operationsRead, workflowRead };
         if (Object.hasOwn(current.state, 'center')) current.state.center = operationsData.center;
         const beforeCenter = structuredClone(operationsData.center);
         if (financeRead) Object.assign(current.state, await readScopedFinance(connection, schema, identity.users[0], financeRead));
@@ -235,8 +236,9 @@ export async function openPostgresDatabase({
           Object.assign(current.state, {students: scoped.students, center: scoped.center});
           current.state.users.push(...scoped.recipientNames.filter(row => !current.state.users.some(account => account.id === row.id)));
         }
+        if (workflowRead) Object.assign(current.state, await readScopedWorkflow(connection, schema, identity.users[0]?.status === 'active' && identity.sessions[0]?.expiresAt > Date.now() ? identity.users[0] : undefined, workflowRead));
         if(centerRead)Object.defineProperty(current.state,'center',{get(){throw new Error('Full center hydration is disabled for this query');}});
-        if (!financeRead && !learningRead && !operationsRead && (studentReadsOnly || identityReadsOnly || centerRead)) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
+        if (!financeRead && !learningRead && !operationsRead && !workflowRead && (studentReadsOnly || identityReadsOnly || centerRead)) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
         const beforeStudents = structuredClone(students);
         const value = await storage.run(current, work);
         if (current.dirty) {
