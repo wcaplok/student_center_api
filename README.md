@@ -199,3 +199,5 @@ Scoped homework/learning read implementation and limits: [guide](docs/postgres-l
 Private-file and question-bank SQL scopes: [guide](docs/postgres-private-study-queries.md).
 
 Notification/enrollment-request storage v12 and recovery: [guide](docs/postgres-operations.md).
+
+Notification/enrollment-request SQL scopes and limits: [guide](docs/postgres-operations-queries.md).

@@ -204,3 +204,9 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Transactional v1-v11 -> v12 migration and v1-v12 repeatable-read export. PostgreSQL 150/150; SQLite 58 pass / 39 PG-only skip. Invalid-reference/duplicate rollback, deleted-actor history, cross-domain rollback, concurrent backup/reopen and two-API approval/retry races verified.
 - [x] Actual local v11 -> v12 after private backup/preview/export/restore and exact state comparison. Live health/login/notification options/preferences/settings/deliveries/enrollment/study/finance/logout passed; API/PG running. No live approval/retry, financial transaction or external message.
 - [ ] Next: scoped notification and enrollment-request reads. Global lock, embedded lifecycle/retry histories and production acceptance remain pending. Zalo/push still unconnected. Guide: API docs/postgres-operations.md.
+
+## PG-OPERATIONS-QUERY-01 - 2026-11-13
+- [x] Scoped SQL notification inbox/options/preferences/settings/deliveries and enrollment-request GET reads. Exact identity, authorized records and minimal related class/enrollment/student/recipient names replace full hydration; read-mode saves rejected.
+- [x] Existing recipient/manager/family policy, enrollment-class scope, inherited settings/audit ordering and delivery filter/page contract retained. Storage v12 unchanged; mutations and Zalo/push connectivity unchanged.
+- [x] PostgreSQL 151/151; SQLite 58 pass / 40 PG-only skip. New 159-response SQL-vs-SQLite parity covers six roles, legacy/history, branch/class mismatches, paging/filter edge cases and immediate scope/account/session revocation. Live health/login/notifications/enrollment/study/finance/logout passed.
+- [ ] Next: scoped attendance/leave/makeup reads. Large authorized delivery sets still use handler filtering/pagination; global lock, SQL pagination and production acceptance remain pending. Guide: API docs/postgres-operations-queries.md.

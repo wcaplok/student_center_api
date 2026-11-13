@@ -66,7 +66,9 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
       const fileRead = method === 'GET' && path.match(/^\/api\/v1\/submission-files\/([^/]+)$/);
       const bankRead = method === 'GET' && path.match(/^\/api\/v1\/question-bank(?:\/([^/]+))?$/);
       const learningRead = fileRead ? {kind: 'file', id: fileRead[1]} : bankRead ? {kind: 'bank', id: bankRead[1]} : submissionRead ? {kind: submissionRead[2], id: submissionRead[1]} : method === 'GET' && path === '/api/v1/assignments' ? {kind: 'assignments'} : method === 'GET' && path === '/api/v1/reports/learning' ? {kind: 'report'} : null;
-      const identityReadsOnly = studentReadsOnly || !!centerRead || !!financeRead || !!learningRead || (method === 'GET' && path === '/api/auth/me');
+      const operationsKinds = {'/api/v1/notifications':'inbox','/api/v1/notifications/options':'options','/api/v1/notifications/preferences':'preferences','/api/v1/notifications/settings':'settings','/api/v1/notifications/deliveries':'deliveries','/api/v1/enrollment-requests':'requests'};
+      const operationsRead = method === 'GET' && Object.hasOwn(operationsKinds,path) ? {kind: operationsKinds[path], branchId: url.searchParams.get('branchId') || null} : null;
+      const identityReadsOnly = studentReadsOnly || !!centerRead || !!financeRead || !!learningRead || !!operationsRead || (method === 'GET' && path === '/api/auth/me');
       let result;
       if (method === 'OPTIONS') result = { status: 204 };
       else if (path === '/api/health/live' && method === 'GET') result = apiResult({ status: 'ok' });
@@ -135,7 +137,7 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
           return handleStudents({ db, user, req, path, method, url, auth });
         }
         fail(404, 'API endpoint not found');
-      }, { studentReadsOnly, identityReadsOnly, sessionKey: identityReadsOnly ? sessionKey(req) : null, centerRead, financeRead, learningRead });
+      }, { studentReadsOnly, identityReadsOnly, sessionKey: identityReadsOnly ? sessionKey(req) : null, centerRead, financeRead, learningRead, operationsRead });
       if (result.status === 204) { res.writeHead(204); res.end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ code: 200, ...result }));
