@@ -3,7 +3,7 @@ import { rows, save } from '../../shared/state.mjs';
 import { textValue, isoDate } from '../../shared/validation.mjs';
 import { classForRecord, ownsStudent, classAccess } from '../access/policy.mjs';
 import { notifyFamily } from '../notifications/service.mjs';
-import { studyStaff, studyAuthor, studyGrader, enrolledForStudy, visibleStudy, announceStudy } from './policy.mjs';
+import { studyStaff, studyAuthor, studyGrader, enrolledForStudy, visibleStudy, announceStudy, canReadSubmissionFile } from './policy.mjs';
 
 const fileInfo = file => ({ id: file.id, name: file.name, mime: file.mime, size: file.size });
 function validateFile(input, fail) {
@@ -165,11 +165,7 @@ export function handleHomework({ db, user, path, method, input, fail }) {
   const fileMatch = path.match(/^\/api\/v1\/submission-files\/([^/]+)$/);
   if (fileMatch && method === 'GET') {
     const file = rows(state, 'submissionFiles').find(row => row.id === fileMatch[1]);
-    const root = file && rows(state, 'submissions').find(row => row.id === file.submissionId);
-    const assignment = root && assignmentById(root.assignmentId);
-    const ownDraft = user.role === 'student' && root?.studentId === user.studentId && root?.draft?.fileIds.includes(file?.id);
-    const submitted = root?.versions.some(version => version.fileIds.includes(file?.id));
-    if (!root || !(ownDraft || (submitted && (staffAccess(assignment) || ownsStudent(user, root.studentId))))) fail(404, 'File not found');
+    if (!canReadSubmissionFile(state, user, file)) fail(404, 'File not found');
     return { ...fileInfo(file), base64: file.base64 };
   }
   fail(405, 'Method not allowed');

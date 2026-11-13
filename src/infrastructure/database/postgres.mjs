@@ -214,7 +214,7 @@ export async function openPostgresDatabase({
         if (Object.hasOwn(current.state, 'center')) current.state.center = quizData.center;
         const beforeCenter = structuredClone(quizData.center);
         if (financeRead) Object.assign(current.state, await readScopedFinance(connection, schema, identity.users[0], financeRead));
-        if (learningRead) Object.assign(current.state, await readScopedLearning(connection, schema, identity.users[0], learningRead));
+        if (learningRead) Object.assign(current.state, await readScopedLearning(connection, schema, identity.users[0]?.status === 'active' && identity.sessions[0]?.expiresAt > Date.now() ? identity.users[0] : undefined, learningRead));
         if(centerRead)Object.defineProperty(current.state,'center',{get(){throw new Error('Full center hydration is disabled for this query');}});
         if (!financeRead && !learningRead && (studentReadsOnly || identityReadsOnly || centerRead)) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
         const beforeStudents = structuredClone(students);

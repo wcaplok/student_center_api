@@ -192,3 +192,9 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Existing backend lifecycle, publication, grading/release, date/filter and error behavior retained. Guarded read mode rejects saves; storage v11 unchanged and no UI/config/data migration.
 - [x] PostgreSQL 137/137; SQLite 58 pass / 35 PG-only skip. New 181-response six-role/anonymous SQL-vs-SQLite parity covers paused history, drafts, retained submissions, empty/outside filters and unpublished quiz scores. Live health/login/study/learning/finance/logout passed.
 - [ ] Next: scoped private-file download and question-bank reads. Those endpoints retain their original authorized path; quiz GET expiry, global-lock redesign, remaining notification/enrollment normalization and production acceptance remain pending. Guide: API docs/postgres-learning-queries.md.
+
+## PG-PRIVATE-STUDY-QUERY-01 - 2026-11-13
+- [x] Scoped private-file GET loads one file's metadata/references first, then bytes only after shared ownership authorization. Question-bank list/detail/options use exact identity and teaching-subject scope; history/unrelated study data skipped.
+- [x] Existing draft/submitted attachment policy, bank filters/archive/options/edit scope and HTTP errors retained. Expired/disabled identity excluded before learning hydration; read-mode saves rejected. Storage v11 and UI unchanged.
+- [x] PostgreSQL 138/138; SQLite 58 pass / 36 PG-only skip. New 205-response six-role/anonymous SQL-vs-SQLite parity covers draft/submitted/orphan/outside files, stopped class/course/subject, filters and immediate reassignment/parent-link/account/session revocation. Live health/login/bank/options/study/learning/finance/logout and missing-file 404 passed.
+- [ ] Next: relational notification and enrollment-change records. Global lock, embedded private file bytes, quiz GET expiry/read design and production acceptance remain pending. Guide: API docs/postgres-private-study-queries.md.

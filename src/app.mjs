@@ -63,7 +63,9 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
       const chargeRead = method === 'GET' && path.match(/^\/api\/v1\/charges(?:\/([^/]+))?$/);
       const financeRead = chargeRead ? {kind: 'ledger', id: chargeRead[1]} : method === 'GET' && path === '/api/v1/reports/finance' ? {kind: 'report'} : null;
       const submissionRead = method === 'GET' && path.match(/^\/api\/v1\/assignments\/([^/]+)\/(submission|submissions)$/);
-      const learningRead = submissionRead ? {kind: submissionRead[2], id: submissionRead[1]} : method === 'GET' && path === '/api/v1/assignments' ? {kind: 'assignments'} : method === 'GET' && path === '/api/v1/reports/learning' ? {kind: 'report'} : null;
+      const fileRead = method === 'GET' && path.match(/^\/api\/v1\/submission-files\/([^/]+)$/);
+      const bankRead = method === 'GET' && path.match(/^\/api\/v1\/question-bank(?:\/([^/]+))?$/);
+      const learningRead = fileRead ? {kind: 'file', id: fileRead[1]} : bankRead ? {kind: 'bank', id: bankRead[1]} : submissionRead ? {kind: submissionRead[2], id: submissionRead[1]} : method === 'GET' && path === '/api/v1/assignments' ? {kind: 'assignments'} : method === 'GET' && path === '/api/v1/reports/learning' ? {kind: 'report'} : null;
       const identityReadsOnly = studentReadsOnly || !!centerRead || !!financeRead || !!learningRead || (method === 'GET' && path === '/api/auth/me');
       let result;
       if (method === 'OPTIONS') result = { status: 204 };
