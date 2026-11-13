@@ -134,3 +134,10 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Shared session-key parser, read-only save guard and disabled student hydration; login/mutations/other workflows retain full-state transactions. Storage v4 and local PostgreSQL configuration unchanged.
 - [x] PostgreSQL 75/75; SQLite 58 pass / 14 PostgreSQL-only skip. Dedicated 104-account/session fixture covers invalid/expired/disabled/revoked tokens, cross-instance role/status updates and public response privacy. Local migrated API smoke passed without password resets.
 - [ ] Next: further scoped read repositories and center-entity normalization before changing global transaction locking. Sustained/production acceptance remains pending. Guide: API docs/postgres-auth-queries.md.
+
+## PG-CENTER-01 — 2026-11-13
+- [x] Separate branches/classes/enrollments row tables with preserved profiles/order/history, generated references/indexes and deferred branch/teacher/class/student foreign keys. Shared gapped ordering avoids rewriting unrelated rows on insertion.
+- [x] Transactional v1-v4 -> v5 extraction, preserved absent/empty collection semantics, changed-row persistence and v1-v5 repeatable-read backup reconstruction. Remaining center domains and global lock unchanged; backend six-role policy retained.
+- [x] Full PostgreSQL 81/81; final targeted PostgreSQL 23/23 including two-API last-seat race (one success / one 409). Default SQLite 58 passed. Migration fidelity, invalid references/duplicates, cross-domain rollback, restart and concurrent backup tested.
+- [x] Actual local DB upgraded to v5 after private backup/preview/restore rehearsal; full state and export matched source. Live health, login, center/student reads and logout passed; no password reset. Private backups retained; API and local PostgreSQL running.
+- [ ] Next: rooms/subjects/courses/class sessions normalization and scoped SQL center reads. Global-lock redesign and sustained/production acceptance remain pending. Guide: API docs/postgres-center.md.

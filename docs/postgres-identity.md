@@ -37,3 +37,5 @@ All test-owned clusters are stopped and removed after verification; no .env or l
 Mixed-load rehearsal: two local API instances, 2000 initial students, 500 requests / 20 workers, 0 unexpected failures, 100 acknowledged creates preserved after reopening storage, duplicate race 1 success / 9 conflicts. Measured 5.682 seconds, 87.99 requests/sec; p50 219.08 ms, p95 307.55 ms, p99 350.86 ms. This is a small same-process sample, not a production SLA or an authentication-capacity benchmark. It is slower than the preceding v3 sample; no speedup is claimed from extraction alone. All identity rows are still loaded on each transaction, which remains a target for indexed authentication work.
 
 Read-route optimization follow-up: [indexed authentication](postgres-auth-queries.md). Other workflows still hydrate identity rows as described above.
+
+Current local storage is v5 after [center extraction](postgres-center.md); identity rows and authentication behavior remain compatible.

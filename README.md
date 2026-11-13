@@ -177,3 +177,5 @@ Account/session table migration and storage v4 recovery: [identity guide](docs/p
 Local PostgreSQL start/stop, auto-start with dev, and cutover recovery: [guide](docs/local-postgres.md).
 
 Indexed session/account lookups for current-account and student GET routes: [guide](docs/postgres-auth-queries.md).
+
+Center branches/classes/enrollments storage and v5 migration: [guide](docs/postgres-center.md).

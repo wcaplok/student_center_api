@@ -1,3 +1,5 @@
+import { readCenter } from './postgres-center.mjs';
+import { allocatePositions } from './ordered-rows.mjs';
 import { readIdentity } from './postgres-identity.mjs';
 import { studentSearchValues } from './postgres-student-queries.mjs';
 import { isDeepStrictEqual } from 'node:util';
@@ -16,33 +18,6 @@ export async function createStudentTable(client, schema) {
 export async function readStudents(client, schema, withPositions = false) {
   const result = await client.query(`SELECT profile, position FROM "${schema}".students ORDER BY position, id`);
   return withPositions ? result.rows : result.rows.map(row => row.profile);
-}
-
-// Leave gaps so prepending/inserting a profile does not rewrite every existing row.
-// Explicit reorder or exhausted gaps are rebalanced in the same transaction.
-function allocatePositions(before, after, ranks) {
-  const afterIds = new Set(after.map(profile => profile?.id));
-  const oldIds = new Set(before.map(profile => profile.id));
-  const retainedBefore = before.filter(profile => afterIds.has(profile.id)).map(profile => profile.id);
-  const retainedAfter = after.filter(profile => oldIds.has(profile?.id)).map(profile => profile.id);
-  const rebalance = () => after.map((_, index) => BigInt(index) * 1024n);
-  if (JSON.stringify(retainedBefore) !== JSON.stringify(retainedAfter)) return rebalance();
-  const positions = [];
-  let index = 0;
-  while (index < after.length) {
-    const existing = ranks.get(after[index]?.id);
-    if (existing !== undefined) { positions.push(existing); index++; continue; }
-    let end = index;
-    while (end < after.length && !ranks.has(after[end]?.id)) end++;
-    const count = BigInt(end - index);
-    const right = end < after.length ? ranks.get(after[end].id) : undefined;
-    const left = positions.length ? positions.at(-1) : right !== undefined ? right - (count + 1n) * 1024n : -1024n;
-    const step = right === undefined ? 1024n : (right - left) / (count + 1n);
-    if (step < 1n) return rebalance();
-    for (let offset = 1n; offset <= count; offset++) positions.push(left + step * offset);
-    index = end;
-  }
-  return positions;
 }
 
 export async function writeStudents(client, schema, before, after, storedRows = []) {
@@ -71,8 +46,9 @@ export async function readPostgresSnapshot(client, schema = 'public') {
   if (!result.rows.length) throw Error('No application data');
   const row = result.rows[0];
   const version = Number(row.storage_version || 1);
-  if (![1, 2, 3, 4].includes(version)) throw Error('Unsupported PostgreSQL storage version');
+  if (![1, 2, 3, 4, 5].includes(version)) throw Error('Unsupported PostgreSQL storage version');
   if (version >= 2) row.payload.students = await readStudents(client, schema);
   if (version >= 4) Object.assign(row.payload, await readIdentity(client, schema));
+  if (version >= 5) { const result = await readCenter(client, schema, row.payload.center); if (Object.hasOwn(row.payload, 'center')) row.payload.center = result.center; }
   return row.payload;
 }
