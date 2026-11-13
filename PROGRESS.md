@@ -151,3 +151,10 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] Full PostgreSQL 90/90; final targeted PostgreSQL 32/32 including two-API room/teacher race (one success / one 409). SQLite regression 58 passed. History, old storage export, cross-domain rollback, concurrent backup and reopen verified.
 - [x] Actual local DB upgraded v5 -> v6 after private backup/preview/restore rehearsal; full state/export matched source. Live health, login, all seven center reads/counts and logout passed. No password reset; API/local PostgreSQL running, private backups retained.
 - [ ] Next: scoped SQL center reads and attendance/workflow normalization. Global-lock redesign and sustained/production acceptance remain pending. Guide: API docs/postgres-schedule.md.
+
+## PG-WORKFLOW-QUERY-01 — 2026-11-13
+- [x] Scoped SQL list/detail reads for all seven center resources, retaining exact backend role policy and shared lifecycle timing for family session eligibility. Read mode skips full center/student hydration and rejects writes; responses/UI unchanged.
+- [x] attendance_records/leave_requests/makeup_bookings row storage with preserved roster/audit/reasons/history, generated references/indexes and deferred session/student FKs. Transactional v1-v6 -> v7 migration and v1-v7 repeatable-read export; actor-history IDs remain intact.
+- [x] PostgreSQL 99/99; SQLite 58 pass / 23 PG-only skip. Added 174-result six-role SQL/SQLite parity (pause/withdrawal/history/makeup-only), workflow migration/rollback/reopen and concurrent backup checks. Existing business and scheduling race suites pass.
+- [x] Actual local DB upgraded v6 -> v7 after private backup/preview/restore rehearsal; full state/export matched source. Live health, login, all center and leave/makeup reads, persistent logout passed; no password reset. API/PG running, private backups retained.
+- [ ] Next: tuition ledger/payment normalization and additional scoped workflow reads. Attendance entries/audits and enrollment-change requests still embedded/snapshot-backed; global-lock redesign and production acceptance pending. Guide: API docs/postgres-workflows.md.

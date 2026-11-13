@@ -1,3 +1,4 @@
+import { handleCenterRead } from './modules/center/read.mjs';
 import { sessionKey } from './modules/auth/session-key.mjs';
 import { randomUUID } from 'node:crypto';
 import { handleReports } from './modules/reports/reports.mjs';
@@ -57,7 +58,9 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
       const path = url.pathname;
       const method = req.method;
       const studentReadsOnly = method === 'GET' && /^\/api\/students(?:\/[^/]+)?$/.test(path);
-      const identityReadsOnly = studentReadsOnly || (method === 'GET' && path === '/api/auth/me');
+      const centerMatchRead=method==='GET'&&path.match(/^\/api\/v1\/(branches|rooms|subjects|courses|classes|enrollments|sessions)(?:\/([^/]+))?$/);
+      const centerRead=centerMatchRead?{resource:centerMatchRead[1],id:centerMatchRead[2]}:null;
+      const identityReadsOnly = studentReadsOnly || !!centerRead || (method === 'GET' && path === '/api/auth/me');
       let result;
       if (method === 'OPTIONS') result = { status: 204 };
       else if (path === '/api/health/live' && method === 'GET') result = apiResult({ status: 'ok' });
@@ -66,6 +69,7 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
         if (path.startsWith('/api/auth/')) return auth.handleAuth({ req, path, method });
 
         const user = authorize(req);
+        if(centerRead&&db.centerReader)return apiResult(await handleCenterRead({reader:db.centerReader,user,selection:centerRead,fail}));
         if (path.startsWith('/api/v1/reports/')) return apiResult(handleReports({ db, user, path, method, query: url.searchParams, fail }));
         if (/^\/api\/v1\/enrollment-requests(?:\/|$)/.test(path)) {
           const input = ['POST', 'PUT'].includes(method) ? await readBody(req) : {};
@@ -125,7 +129,7 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
           return handleStudents({ db, user, req, path, method, url, auth });
         }
         fail(404, 'API endpoint not found');
-      }, { studentReadsOnly, identityReadsOnly, sessionKey: identityReadsOnly ? sessionKey(req) : null });
+      }, { studentReadsOnly, identityReadsOnly, sessionKey: identityReadsOnly ? sessionKey(req) : null, centerRead });
       if (result.status === 204) { res.writeHead(204); res.end(); return; }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ code: 200, ...result }));

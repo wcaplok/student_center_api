@@ -1,3 +1,4 @@
+import { readWorkflows } from './postgres-workflows.mjs';
 import { readCenter, legacyCenterResources } from './postgres-center.mjs';
 import { allocatePositions } from './ordered-rows.mjs';
 import { readIdentity } from './postgres-identity.mjs';
@@ -46,9 +47,10 @@ export async function readPostgresSnapshot(client, schema = 'public') {
   if (!result.rows.length) throw Error('No application data');
   const row = result.rows[0];
   const version = Number(row.storage_version || 1);
-  if (![1, 2, 3, 4, 5, 6].includes(version)) throw Error('Unsupported PostgreSQL storage version');
+  if (![1, 2, 3, 4, 5, 6, 7].includes(version)) throw Error('Unsupported PostgreSQL storage version');
   if (version >= 2) row.payload.students = await readStudents(client, schema);
   if (version >= 4) Object.assign(row.payload, await readIdentity(client, schema));
   if (version >= 5) { const result = await readCenter(client, schema, row.payload.center, version === 5 ? legacyCenterResources : undefined); if (Object.hasOwn(row.payload, 'center')) row.payload.center = result.center; }
+  if(version>=7){const result=await readWorkflows(client,schema,row.payload.center);if(Object.hasOwn(row.payload,'center'))row.payload.center=result.center;}
   return row.payload;
 }

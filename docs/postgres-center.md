@@ -41,3 +41,5 @@ After QA and rehearsal passed, the actual local database was upgraded to v5. Bot
 Next: relational rooms/subjects/courses/class sessions and scoped SQL center queries, then further transaction-boundary work. Global lock removal and production/sustained-load acceptance remain pending.
 
 Current local storage is v6 after [schedule/catalog extraction](postgres-schedule.md); the v5 evidence above records the earlier stage.
+
+Center reads now use scoped SQL and the local database is v7: [workflow/query guide](postgres-workflows.md). Earlier hydration/storage descriptions above record the previous stages.

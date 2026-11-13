@@ -146,7 +146,7 @@ test('student migration preserves legacy snapshots, ordering and backup data; ro
   t.after(() => db.close());
   assert.deepEqual(await db.run(() => db.state), original);
   const stored = (await client.query(`SELECT payload, storage_version FROM "${schema}".app_state`)).rows[0];
-  assert.equal(stored.storage_version, 6); assert.deepEqual(stored.payload.students, []);
+  assert.equal(stored.storage_version, 7); assert.deepEqual(stored.payload.students, []);
   assert.equal((await client.query(`SELECT count(*) FROM "${schema}".students`)).rows[0].count, '8');
   const { readPostgresSnapshot } = await import('../src/infrastructure/database/postgres-students.mjs');
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
@@ -287,6 +287,8 @@ test('storage v2 upgrades search metadata atomically without changing portable p
     // Recreate the previously released v2 layout, including its extraction guard.
     await client.query('BEGIN');
     await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
+    await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT IF EXISTS workflows_extracted`);
+    for(const table of ['makeup_bookings','leave_requests','attendance_records'])await client.query(`DROP TABLE "${options.schema}"."${table}"`);
     await client.query(`DROP TABLE "${options.schema}".class_sessions`);
     await client.query(`DROP TABLE "${options.schema}".enrollments`);
     await client.query(`DROP TABLE "${options.schema}".classes`);
@@ -305,7 +307,7 @@ test('storage v2 upgrades search metadata atomically without changing portable p
       assert.deepEqual(await upgraded.run(() => upgraded.state), seed);
       const result = await upgraded.run(() => upgraded.studentReader.list({ scopeIds: null, search: 'nguyễn', status: '', major: '', current: 1, pageSize: 10 }), { studentReadsOnly: true });
       assert.equal(result.total, 1); assert.equal(result.list[0].id, 'student-1');
-      assert.equal((await client.query(`SELECT storage_version FROM "${options.schema}".app_state`)).rows[0].storage_version, 6);
+      assert.equal((await client.query(`SELECT storage_version FROM "${options.schema}".app_state`)).rows[0].storage_version, 7);
     } finally { await upgraded.close(); }
   } finally { await client.end(); }
 });
@@ -325,6 +327,8 @@ test('v3 identity extraction preserves sessions, guards constraints and revokes 
   try {
     await client.query('BEGIN');
     await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
+    await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT IF EXISTS workflows_extracted`);
+    for(const table of ['makeup_bookings','leave_requests','attendance_records'])await client.query(`DROP TABLE "${options.schema}"."${table}"`);
     await client.query(`DROP TABLE "${options.schema}".class_sessions`);
     await client.query(`DROP TABLE "${options.schema}".enrollments`);
     await client.query(`DROP TABLE "${options.schema}".classes`);
@@ -342,7 +346,7 @@ test('v3 identity extraction preserves sessions, guards constraints and revokes 
     try {
       assert.deepEqual(await migrated.run(() => migrated.state), seed);
       const raw = (await client.query(`SELECT payload,storage_version FROM "${options.schema}".app_state`)).rows[0];
-      assert.equal(raw.storage_version, 6); assert.deepEqual(raw.payload.users, []); assert.deepEqual(raw.payload.sessions, []);
+      assert.equal(raw.storage_version, 7); assert.deepEqual(raw.payload.users, []); assert.deepEqual(raw.payload.sessions, []);
       const persisted = (await client.query(`SELECT key, user_id, expires_at, profile FROM "${options.schema}".auth_sessions ORDER BY position`)).rows;
       assert.deepEqual(persisted.map(row => row.profile), seed.sessions);
       assert.ok(!JSON.stringify(persisted).includes(token));
@@ -459,6 +463,8 @@ test('v4 center extraction preserves history/order and rolls back cross-domain f
     await client.query('BEGIN');
     await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT center_extracted`);
     await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
+    await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT IF EXISTS workflows_extracted`);
+    for(const table of ['makeup_bookings','leave_requests','attendance_records'])await client.query(`DROP TABLE "${options.schema}"."${table}"`);
     for(const table of ['class_sessions','enrollments','classes','rooms','courses','subjects','branches'])await client.query(`DROP TABLE "${options.schema}"."${table}"`);
     await client.query(`UPDATE "${options.schema}".app_state SET storage_version=4,payload=$1::jsonb`,[JSON.stringify({...seed,users:[],sessions:[],students:[]})]);
     await client.query(`ALTER TABLE "${options.schema}".app_state ADD CONSTRAINT students_extracted CHECK(storage_version=4 AND payload->'students'='[]'::jsonb AND payload->'users'='[]'::jsonb AND payload->'sessions'='[]'::jsonb)`);
@@ -467,7 +473,7 @@ test('v4 center extraction preserves history/order and rolls back cross-domain f
     try{
       assert.deepEqual(await migrated.run(()=>migrated.state),seed);
       const raw=(await client.query(`SELECT payload,storage_version FROM "${options.schema}".app_state`)).rows[0];
-      assert.equal(raw.storage_version,6);for(const key of ['branches','classes','enrollments'])assert.deepEqual(raw.payload.center[key],[]);
+      assert.equal(raw.storage_version,7);for(const key of ['branches','classes','enrollments'])assert.deepEqual(raw.payload.center[key],[]);
       assert.deepEqual(raw.payload.center.sessions,[]);
       await assert.rejects(migrated.run(()=>{migrated.state.center.enrollments[0].studentId='missing';migrated.state.center.counter=99;migrated.state.users[0].lastLogin='must roll back';migrated.save();}),error=>error.code==='23503');
       assert.deepEqual(await migrated.run(()=>migrated.state),seed);
@@ -529,6 +535,8 @@ test('v5 schedule extraction preserves existing center rows, history and backup 
   const client=new pg.Client({connectionString:options.connectionString});await client.connect();
   try{
     await client.query('BEGIN');await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT center_extracted`);await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);
+    await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT IF EXISTS workflows_extracted`);
+    for(const table of ['makeup_bookings','leave_requests','attendance_records'])await client.query(`DROP TABLE "${options.schema}"."${table}"`);
     await client.query(`ALTER TABLE "${options.schema}".classes DROP CONSTRAINT classes_course_fk`);await client.query(`ALTER TABLE "${options.schema}".classes DROP COLUMN course_id`);
     for(const table of ['class_sessions','rooms','courses','subjects'])await client.query(`DROP TABLE "${options.schema}"."${table}"`);
     const packed={...seed,users:[],students:[],sessions:[],center:{...seed.center,branches:[],classes:[],enrollments:[]}};
@@ -542,9 +550,9 @@ test('v5 schedule extraction preserves existing center rows, history and backup 
     try{
       assert.deepEqual(await upgraded.run(()=>upgraded.state),seed);
       assert.deepEqual((await client.query(`SELECT id,position,profile FROM "${options.schema}".classes`)).rows,before);
-      const raw=(await client.query(`SELECT payload,storage_version FROM "${options.schema}".app_state`)).rows[0];assert.equal(raw.storage_version,6);
+      const raw=(await client.query(`SELECT payload,storage_version FROM "${options.schema}".app_state`)).rows[0];assert.equal(raw.storage_version,7);
       for(const key of ['branches','classes','enrollments','subjects','courses','rooms','sessions'])assert.deepEqual(raw.payload.center[key],[]);
-      assert.deepEqual(raw.payload.center.attendance,seed.center.attendance);
+      assert.deepEqual(raw.payload.center.attendance,[]);
       await assert.rejects(upgraded.run(()=>{upgraded.state.center.sessions[0].roomId='missing';upgraded.state.center.counter=99;upgraded.state.users[0].lastLogin='must roll back';upgraded.save();}),error=>error.code==='23503');
       assert.deepEqual(await upgraded.run(()=>upgraded.state),seed);
       await assert.rejects(upgraded.run(()=>{upgraded.state.center.courses=[];upgraded.save();}),error=>error.code==='23503');
@@ -577,4 +585,56 @@ test('two APIs cannot schedule the same room and teacher concurrently',enabled,a
   assert.deepEqual(results.map(result=>result.status).sort(),[200,409]);assert.equal(await db.run(()=>db.state.center.sessions.length),1);assert.equal(await other.run(()=>other.state.center.sessions.length),1);
   const client=new pg.Client({connectionString:options.connectionString});await client.connect();try{assert.equal((await client.query(`SELECT count(*) FROM "${options.schema}".class_sessions`)).rows[0].count,'1');}finally{await client.end();}
  }finally{for(const server of servers){server.closeAllConnections();server.close();await server.databaseClosed;}}
+});
+
+test('SQL center reads match SQLite for six roles including paused, withdrawn and makeup-only lesson access',enabled,async t=>{
+ const seed=initialState(null,{}),teacher=seed.users.find(user=>user.role==='teacher');
+ seed.users.push({...teacher,id:'other-teacher',username:'other_teacher',role:'teacher'},{...teacher,id:'manager',username:'manager',role:'manager',branchIds:['a']},{...teacher,id:'assistant',username:'assistant',role:'assistant',classIds:['own']},{...teacher,id:'parent',username:'parent',role:'parent',studentIds:['student-1']});
+ seed.center={branches:[{id:'a',active:true},{id:'b',active:true}],subjects:[{id:'subject',active:true}],courses:[{id:'course',subjectId:'subject',active:true}],rooms:[{id:'room-a',branchId:'a',active:true},{id:'room-b',branchId:'b',active:true}],classes:[{id:'own',branchId:'a',teacherId:teacher.id,courseId:'course',active:true},{id:'other',branchId:'b',teacherId:'other-teacher',courseId:'course',active:true}],enrollments:[{id:'enrollment',classId:'own',studentId:'student-1',active:true,joinedAt:'2020-01-01T00:00:00Z',lifecycle:[{type:'pause',effectiveDate:'2030-01-02',resumeDate:'2030-01-04'},{type:'withdraw',effectiveDate:'2030-01-06'}]}],sessions:[
+ {id:'normal',classId:'own',roomId:'room-a',startsAt:'2030-01-01T10:00:00Z',active:true},
+ {id:'paused',classId:'own',roomId:'room-a',startsAt:'2030-01-03T10:00:00Z',active:true},
+ {id:'withdrawn',classId:'own',roomId:'room-a',startsAt:'2030-01-07T10:00:00Z',active:true},
+ {id:'history',classId:'own',roomId:'room-a',startsAt:'2030-01-08T10:00:00Z',active:false},
+ {id:'makeup-only',classId:'other',roomId:'room-b',startsAt:'2030-01-09T10:00:00Z',active:true},
+ {id:'private',classId:'other',roomId:'room-b',startsAt:'2030-01-10T10:00:00Z',active:true}],attendance:[{sessionId:'history',finalizedAt:'2030-01-08T12:00:00Z',entries:[{studentId:'student-1',status:'excused'}]}],leaveRequests:[{id:'leave',sessionId:'history',studentId:'student-1',status:'approved'}],makeupBookings:[{id:'booking',sourceSessionId:'history',targetSessionId:'makeup-only',studentId:'student-1',status:'booked'}]};
+ const{db}=await fixture(t,()=>structuredClone(seed));let optimized=0;const run=db.run.bind(db);db.run=(work,flags)=>run(()=>{if(flags?.centerRead){optimized++;assert.ok(db.state.users.length<=1);assert.throws(()=>db.state.center,/center hydration is disabled/);assert.throws(()=>db.state.students,/student hydration is disabled/);}return work();},flags);
+ const directory=mkdtempSync(join(tmpdir(),'center-read-parity-')),sqlite=openDatabase(join(directory,'source.sqlite'));Object.assign(sqlite.state,structuredClone(seed));sqlite.save();const servers=[createApplication({database:db}),createApplication({database:sqlite})];
+ try{
+  for(const server of servers){server.listen(0,'127.0.0.1');await once(server,'listening');}
+  const request=async(index,path,token,input)=>{const result=await fetch(`http://127.0.0.1:${servers[index].address().port}${path}`,{method:input?'POST':'GET',headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},...(input?{body:JSON.stringify(input)}:{})});return{status:result.status,body:await result.json()};};
+  const resources={branches:['a','b'],rooms:['room-a','room-b'],subjects:['subject'],courses:['course'],classes:['own','other'],enrollments:['enrollment'],sessions:['normal','paused','withdrawn','history','makeup-only','private']};
+  for(const role of['admin','manager','teacher','assistant','parent','student']){
+   const tokens=[];for(let index=0;index<2;index++)tokens.push((await request(index,'/api/auth/login',undefined,{username:role,password:'123456'})).body.data.token);
+   for(const[resource,ids]of Object.entries(resources))for(const suffix of['',...ids.map(id=>'/'+id),'/missing']){
+    const path='/api/v1/'+resource+suffix+'?role=admin&branchId=b&studentId=student-2';const actual=await request(0,path,tokens[0]),expected=await request(1,path,tokens[1]);assert.deepEqual(actual,expected,role+': '+path);
+    if(resource==='sessions'&&!suffix&&['parent','student'].includes(role))assert.deepEqual(actual.body.data.map(row=>row.id),['normal','history','makeup-only']);
+   }
+  }
+  assert.equal(optimized,174);
+  await assert.rejects(db.run(()=>db.save(),{centerRead:{resource:'classes'},identityReadsOnly:true}),/cannot write/);
+ }finally{for(const server of servers){server.closeAllConnections();server.close();await server.databaseClosed;}rmSync(directory,{recursive:true,force:true});}
+});
+
+test('v6 workflow extraction preserves attendance, leave and makeup history and rolls back invalid links',enabled,async t=>{
+ const seed=initialState(null,{}),teacher=seed.users.find(user=>user.role==='teacher');seed.center={branches:[{id:'b'}],subjects:[{id:'s'}],courses:[{id:'co',subjectId:'s'}],rooms:[{id:'r',branchId:'b'}],classes:[{id:'a',branchId:'b',teacherId:teacher.id,courseId:'co'},{id:'b-class',branchId:'b',teacherId:teacher.id,courseId:'co'}],sessions:[{id:'source',classId:'a',roomId:'r'},{id:'target',classId:'b-class',roomId:'r'}],enrollments:[],attendance:[{sessionId:'source',entries:[{studentId:'student-1',status:'excused'}],version:2,finalizedAt:'2030-01-01T12:00:00Z',audit:[{reason:'Retained correction'}]}],leaveRequests:[{id:'leave',studentId:'student-1',sessionId:'source',requestedBy:'deleted-actor',status:'approved',reason:'Retained reason'}],makeupBookings:[{id:'booking',studentId:'student-1',sourceSessionId:'source',targetSessionId:'target',createdBy:'deleted-actor',status:'completed'}],counter:0};
+ const{db,options}=await fixture(t,()=>structuredClone(seed));await db.close();const client=new pg.Client({connectionString:options.connectionString});await client.connect();try{
+  await client.query('BEGIN');await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT workflows_extracted`);await client.query(`ALTER TABLE "${options.schema}".app_state DROP CONSTRAINT students_extracted`);for(const table of['makeup_bookings','leave_requests','attendance_records'])await client.query(`DROP TABLE "${options.schema}"."${table}"`);
+  const packed={...seed,users:[],sessions:[],students:[],center:{...seed.center,...Object.fromEntries(['branches','subjects','courses','rooms','classes','sessions','enrollments'].map(key=>[key,[]]))}};
+  await client.query(`UPDATE "${options.schema}".app_state SET storage_version=6,payload=$1::jsonb`,[JSON.stringify(packed)]);await client.query(`ALTER TABLE "${options.schema}".app_state ADD CONSTRAINT students_extracted CHECK(storage_version=6 AND payload->'users'='[]'::jsonb AND payload->'sessions'='[]'::jsonb AND payload->'students'='[]'::jsonb)`);await client.query('COMMIT');
+  const upgraded=await openPostgresDatabase(options);try{
+   assert.deepEqual(await upgraded.run(()=>upgraded.state),seed);const raw=(await client.query(`SELECT payload,storage_version FROM "${options.schema}".app_state`)).rows[0];assert.equal(raw.storage_version,7);for(const key of['attendance','leaveRequests','makeupBookings'])assert.deepEqual(raw.payload.center[key],[]);
+   await assert.rejects(upgraded.run(()=>{upgraded.state.center.makeupBookings[0].targetSessionId='missing';upgraded.state.center.counter=99;upgraded.state.users[0].lastLogin='roll back';upgraded.save();}),error=>error.code==='23503');assert.deepEqual(await upgraded.run(()=>upgraded.state),seed);
+   await assert.rejects(upgraded.run(()=>{upgraded.state.center.attendance.push({...upgraded.state.center.attendance[0]});upgraded.save();}),/duplicate workflow key/);assert.deepEqual(await upgraded.run(()=>upgraded.state),seed);
+   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');const query=client.query.bind(client);client.query=async(...args)=>{const result=await query(...args);if(args[0].includes('to_jsonb(app_state)'))await upgraded.run(()=>{upgraded.state.center.attendance[0].version=3;upgraded.state.center.makeupBookings[0].status='absent';upgraded.state.center.counter=1;upgraded.save();});return result;};const{readPostgresSnapshot}=await import('../src/infrastructure/database/postgres-students.mjs');assert.deepEqual(await readPostgresSnapshot(client,options.schema),seed);await query('COMMIT');client.query=query;
+   const expected=structuredClone(seed);expected.center.attendance[0].version=3;expected.center.makeupBookings[0].status='absent';expected.center.counter=1;await upgraded.close();const reopened=await openPostgresDatabase(options);try{assert.deepEqual(await reopened.run(()=>reopened.state),expected);}finally{await reopened.close();}
+  }finally{await upgraded.close();}
+ }finally{await client.end();}
+});
+
+test('invalid workflow snapshots roll back migration without partial workflow tables',enabled,async t=>{
+ for(const scenario of['attendance-session','attendance-duplicate','leave-student','booking-target','same-session'])await t.test(scenario,async child=>{
+  const seed=initialState(null,{});seed.center={branches:[{id:'b'}],classes:[{id:'c',branchId:'b',teacherId:seed.users[1].id}],sessions:[{id:'source',classId:'c'},{id:'target',classId:'c'}],attendance:[{sessionId:scenario==='attendance-session'?'missing':'source',entries:[]}],leaveRequests:[{id:'leave',sessionId:'source',studentId:scenario==='leave-student'?'missing':'student-1'}],makeupBookings:[{id:'booking',sourceSessionId:'source',targetSessionId:scenario==='booking-target'?'missing':scenario==='same-session'?'source':'target',studentId:'student-1'}]};
+  if(scenario==='attendance-duplicate')seed.center.attendance.push({...seed.center.attendance[0]});
+  const{client,schema,options}=await legacyFixture(child,seed);await assert.rejects(openPostgresDatabase(options),error=>scenario==='attendance-duplicate'?/duplicate workflow key/.test(error.message):scenario==='same-session'?error.code==='23514':error.code==='23503');assert.deepEqual((await client.query(`SELECT payload FROM "${schema}".app_state`)).rows[0].payload,seed);assert.equal((await client.query('SELECT to_regclass($1) AS name',[`"${schema}".attendance_records`])).rows[0].name,null);
+ });
 });

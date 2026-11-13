@@ -39,3 +39,5 @@ Default business regression after adding the local helper passed; the cutover it
 The local database was subsequently upgraded to v5 after backup and a private recovery rehearsal. See [center storage](postgres-center.md). Earlier v4 cutover evidence above records the previous stage.
 
 The local database was subsequently upgraded to v6 after private backup/restore rehearsal and verification. See [schedule storage](postgres-schedule.md).
+
+Current local storage is v7 after private backup/restore rehearsal and verified workflow extraction. See [workflow/query guide](postgres-workflows.md).

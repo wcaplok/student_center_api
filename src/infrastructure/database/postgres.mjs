@@ -1,3 +1,5 @@
+import { queryCenter } from './postgres-center-queries.mjs';
+import { createWorkflowTables, readWorkflows, writeWorkflows, packWorkflows, workflowResources } from './postgres-workflows.mjs';
 import { createCenterTables, readCenter, writeCenter, packCenter, centerResources, legacyCenterResources, validateCourseReference } from './postgres-center.mjs';
 import { createIdentityTables, readIdentity, readIdentityForSession, writeIdentity } from './postgres-identity.mjs';
 import { prepareStudentSearch, queryStudentList, queryStudentById } from './postgres-student-queries.mjs';
@@ -68,7 +70,7 @@ export async function openPostgresDatabase({
     await client.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS storage_version SMALLINT NOT NULL DEFAULT 1`);
     const migration = await client.query(`SELECT payload, storage_version FROM ${table} WHERE id = 1 FOR UPDATE`);
     const row = migration.rows[0];
-    if (![1, 2, 3, 4, 5, 6].includes(row.storage_version)) throw new Error('Unsupported PostgreSQL storage version');
+    if (![1, 2, 3, 4, 5, 6, 7].includes(row.storage_version)) throw new Error('Unsupported PostgreSQL storage version');
     await createStudentTable(client, schema);
     await prepareStudentSearch(client, schema);
     if (row.storage_version === 1) {
@@ -95,13 +97,25 @@ export async function openPostgresDatabase({
       await writeCenter(client, schema, legacy?.center, originalCenter, legacy?.rows);
       await validateCourseReference(client, schema);
     } else await readCenter(client, schema, originalCenter);
+    if (row.storage_version < 7) {
+      await createWorkflowTables(client,schema);
+      const occupied=await client.query(`SELECT 1 FROM "${schema}".attendance_records UNION ALL SELECT 1 FROM "${schema}".leave_requests UNION ALL SELECT 1 FROM "${schema}".makeup_bookings LIMIT 1`);
+      if(occupied.rowCount)throw new Error('Workflow migration target is not empty');
+      await writeWorkflows(client,schema,undefined,row.payload.center);
+    } else await readWorkflows(client,schema,row.payload.center);
     const constraint = await client.query('SELECT 1 FROM pg_constraint WHERE conrelid=$1::regclass AND conname=$2', [table, 'students_extracted']);
-    if (row.storage_version !== 6) {
+    if (row.storage_version !== 7) {
       if (constraint.rowCount) await client.query(`ALTER TABLE ${table} DROP CONSTRAINT students_extracted`);
-      await client.query(`UPDATE ${table} SET storage_version=6, payload=jsonb_set(jsonb_set(payload,'{users}','[]'::jsonb),'{sessions}','[]'::jsonb) WHERE id=1`);
+      await client.query(`UPDATE ${table} SET storage_version=7, payload=jsonb_set(jsonb_set(payload,'{users}','[]'::jsonb),'{sessions}','[]'::jsonb) WHERE id=1`);
     }
-    if (row.storage_version !== 6 || !constraint.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT students_extracted CHECK(storage_version=6 AND payload->'students'='[]'::jsonb AND payload->'users'='[]'::jsonb AND payload->'sessions'='[]'::jsonb)`);
+    if (row.storage_version !== 7 || !constraint.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT students_extracted CHECK(storage_version=7 AND payload->'students'='[]'::jsonb AND payload->'users'='[]'::jsonb AND payload->'sessions'='[]'::jsonb)`);
     if (row.storage_version < 6 && Object.hasOwn(row.payload, 'center')) await client.query(`UPDATE ${table} SET payload=jsonb_set(payload,'{center}',$1::jsonb) WHERE id=1`, [JSON.stringify(packCenter(originalCenter))]);
+    if (row.storage_version < 7 && Object.hasOwn(row.payload,'center')) {
+      const packed=(await client.query(`SELECT payload->'center' AS center FROM ${table} WHERE id=1`)).rows[0].center;
+      await client.query(`UPDATE ${table} SET payload=jsonb_set(payload,'{center}',$1::jsonb) WHERE id=1`,[JSON.stringify(packWorkflows(packed))]);
+    }
+    const workflowGuard=await client.query('SELECT 1 FROM pg_constraint WHERE conrelid=$1::regclass AND conname=$2',[table,'workflows_extracted']);
+    if(!workflowGuard.rowCount)await client.query(`ALTER TABLE ${table} ADD CONSTRAINT workflows_extracted CHECK(${workflowResources.map(key=>`(NOT ((payload->'center') ? '${key}') OR payload#>'{center,${key}}'='[]'::jsonb)`).join(' AND ')})`);
     const centerGuard=await client.query('SELECT 1 FROM pg_constraint WHERE conrelid=$1::regclass AND conname=$2',[table,'center_extracted']);
     if (row.storage_version < 6 && centerGuard.rowCount) await client.query(`ALTER TABLE ${table} DROP CONSTRAINT center_extracted`);
     if (row.storage_version < 6 || !centerGuard.rowCount) await client.query(`ALTER TABLE ${table} ADD CONSTRAINT center_extracted CHECK(${centerResources.map(key=>`(NOT ((payload->'center') ? '${key}') OR payload#>'{center,${key}}'='[]'::jsonb)`).join(' AND ')})`);
@@ -114,6 +128,7 @@ export async function openPostgresDatabase({
   } finally { client?.release(); }
   return {
     get state() { return context().state; },
+    get centerReader(){const current=context();return current.centerRead?{read:user=>queryCenter(current.connection,schema,current.centerRead,user)}:undefined;},
     get studentReader() {
       const current = context();
       return current.studentReadsOnly ? {
@@ -121,24 +136,26 @@ export async function openPostgresDatabase({
         find: id => queryStudentById(current.connection, schema, id),
       } : undefined;
     },
-    save() { if (context().studentReadsOnly || context().identityReadsOnly) throw new Error('Read query transaction cannot write'); context().dirty = true; },
-    async run(work, { studentReadsOnly = false, identityReadsOnly = false, sessionKey = null } = {}) {
+    save() { if (context().studentReadsOnly || context().identityReadsOnly || context().centerRead) throw new Error('Read query transaction cannot write'); context().dirty = true; },
+    async run(work, { studentReadsOnly = false, identityReadsOnly = false, sessionKey = null, centerRead = null } = {}) {
       if (storage.getStore()) throw new Error('Nested database transactions are not supported');
       const connection = await pool.connect();
       try {
         await connection.query('BEGIN');
-        const result = await connection.query(`SELECT payload, storage_version FROM ${table} WHERE id = 1 FOR UPDATE`);
+        const result = await connection.query(`SELECT CASE WHEN $1::boolean THEN jsonb_build_object('users','[]'::jsonb,'sessions','[]'::jsonb,'students','[]'::jsonb) ELSE payload END AS payload,storage_version FROM ${table} WHERE id=1 FOR UPDATE`,[!!centerRead]);
         if (!result.rowCount) throw new Error('Application data is missing');
-        if (result.rows[0].storage_version !== 6) throw new Error('Unsupported PostgreSQL storage version');
-        const studentRows = studentReadsOnly || identityReadsOnly ? [] : await readStudents(connection, schema, true);
+        if (result.rows[0].storage_version !== 7) throw new Error('Unsupported PostgreSQL storage version');
+        const studentRows = studentReadsOnly || identityReadsOnly || centerRead ? [] : await readStudents(connection, schema, true);
         const students = studentRows.map(row => row.profile);
         const identity = identityReadsOnly ? await readIdentityForSession(connection, schema, sessionKey) : await readIdentity(connection, schema);
         const beforeIdentity = structuredClone(identity);
-        const centerData = await readCenter(connection, schema, result.rows[0].payload.center);
-        const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly, identityReadsOnly };
-        if (Object.hasOwn(current.state, 'center')) current.state.center = centerData.center;
-        const beforeCenter = structuredClone(centerData.center);
-        if (studentReadsOnly || identityReadsOnly) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
+        const centerData = centerRead?{center:undefined,rows:{}}:await readCenter(connection, schema, result.rows[0].payload.center);
+        const workflowData = centerRead?{center:undefined,rows:{}}:await readWorkflows(connection,schema,centerData.center);
+        const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly, identityReadsOnly, centerRead };
+        if (Object.hasOwn(current.state, 'center')) current.state.center = workflowData.center;
+        const beforeCenter = structuredClone(workflowData.center);
+        if(centerRead)Object.defineProperty(current.state,'center',{get(){throw new Error('Full center hydration is disabled for this query');}});
+        if (studentReadsOnly || identityReadsOnly || centerRead) Object.defineProperty(current.state, 'students', { get() { throw new Error('Full student hydration is disabled for this query'); } });
         const beforeStudents = structuredClone(students);
         const value = await storage.run(current, work);
         if (current.dirty) {
@@ -146,7 +163,8 @@ export async function openPostgresDatabase({
           await writeStudents(connection, schema, beforeStudents, current.state.students, studentRows);
           await writeIdentity(connection, schema, beforeIdentity, current.state);
           await writeCenter(connection, schema, beforeCenter, current.state.center, centerData.rows);
-          await connection.query(`UPDATE ${table} SET payload = $1::jsonb, revision = revision + 1 WHERE id = 1`, [JSON.stringify({ ...current.state, ...(Object.hasOwn(current.state, 'center') ? { center: packCenter(current.state.center) } : {}), students: [], users: [], sessions: [] })]);
+          await writeWorkflows(connection,schema,beforeCenter,current.state.center,workflowData.rows);
+          await connection.query(`UPDATE ${table} SET payload = $1::jsonb, revision = revision + 1 WHERE id = 1`, [JSON.stringify({ ...current.state, ...(Object.hasOwn(current.state, 'center') ? { center: packWorkflows(packCenter(current.state.center)) } : {}), students: [], users: [], sessions: [] })]);
         }
         await connection.query('COMMIT');
         return value;
