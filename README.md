@@ -205,3 +205,5 @@ Notification/enrollment-request SQL scopes and limits: [guide](docs/postgres-ope
 Attendance/leave/makeup SQL scopes and limits: [guide](docs/postgres-workflow-queries.md).
 
 Makeup-option and attendance-report SQL reads: [guide](docs/postgres-workflow-planning.md).
+
+Delivery-history SQL filtering/count/pagination: [guide](docs/postgres-delivery-pagination.md).

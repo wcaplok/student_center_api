@@ -225,3 +225,10 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] Attendance reports select authorized finalized records with minimal entry/name metadata and existing center-date/filter/summary semantics. Read-mode saves rejected; storage v12 and mutations unchanged.
 - [x] PostgreSQL 154/154; SQLite 58 pass / 43 PG-only skip. New 67 makeup SQL-vs-SQLite comparisons cover 28 parent/student planning scenarios; 124 report comparisons plus explicit local-date/rate/makeup assertion verify privacy, history and revoked scopes. Live health/login/report/makeup denial/related reads/logout passed.
 - [ ] Next: SQL delivery-history pagination. Global lock, large relevant sets and load/transaction/production acceptance remain pending. Booking POST still revalidates availability; no 1:1/video makeup. Guide: API docs/postgres-workflow-planning.md.
+
+## PG-DELIVERY-PAGE-01 - 2026-11-15
+- [x] Delivery GET authorization + status/channel/type filters, filtered count and descending page selection now execute in one PostgreSQL statement. Only requested-page profiles and related name metadata hydrate; handler avoids double paging and retains view/visibility checks.
+- [x] Shared pagination normalization preserves the original Number/floor/default/clamp and Infinity behavior; oversized offsets safely return empty pages with the correct total. Storage v12, UI and all mutations unchanged.
+- [x] PostgreSQL 157/157; SQLite 60 pass / 44 PG-only skip. New 180-response six-role SQL/SQLite parity on 240 synthetic deliveries plus numeric/slice compatibility tests verify order, totals, edge values, filters and bounded hydration. Existing 159 scoped-operations/revocation comparisons remain passing.
+- [x] Local PostgreSQL/API restarted using existing configuration; live health/login/SQL delivery pages/related reads/logout passed. No live delivery/retry/approval/financial test record or external message.
+- [ ] Next: scoped-read load testing and remaining full-hydration/locking review. SQL count/sort/OFFSET costs, global lock and production acceptance remain pending. Guide: API docs/postgres-delivery-pagination.md.

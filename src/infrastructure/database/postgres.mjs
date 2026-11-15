@@ -198,6 +198,7 @@ export async function openPostgresDatabase({
   } finally { client?.release(); }
   return {
     get state() { return context().state; },
+    get deliveryPage(){return context().deliveryPage;},
     get centerReader(){const current=context();return current.centerRead?{read:user=>queryCenter(current.connection,schema,current.centerRead,user)}:undefined;},
     get studentReader() {
       const current = context();
@@ -233,6 +234,7 @@ export async function openPostgresDatabase({
         if (learningRead) Object.assign(current.state, await readScopedLearning(connection, schema, identity.users[0]?.status === 'active' && identity.sessions[0]?.expiresAt > Date.now() ? identity.users[0] : undefined, learningRead));
         if (operationsRead) {
           const scoped = await readScopedOperations(connection, schema, identity.users[0]?.status === 'active' && identity.sessions[0]?.expiresAt > Date.now() ? identity.users[0] : undefined, operationsRead);
+          current.deliveryPage = scoped.deliveryPage;
           Object.assign(current.state, {students: scoped.students, center: scoped.center});
           current.state.users.push(...scoped.recipientNames.filter(row => !current.state.users.some(account => account.id === row.id)));
         }

@@ -1,3 +1,4 @@
+import {deliveryPagination} from './pagination.mjs';
 import { randomUUID } from 'node:crypto';
 import { rows, save } from '../../shared/state.mjs';
 import { textValue } from '../../shared/validation.mjs';
@@ -84,11 +85,12 @@ export function handleNotifications({ db, user, path, method, input = {}, query 
     }
   }
   if (path === '/api/v1/notifications/deliveries' && method === 'GET') {
+    const sqlPage = db.deliveryPage;
+    if (sqlPage) return {list: rows(state,'notificationDeliveries').filter(visibleDelivery).map(viewDelivery), ...sqlPage};
     const filtered = rows(state, 'notificationDeliveries').filter(row => visibleDelivery(row) &&
       (!query.get('status') || row.status === query.get('status')) && (!query.get('channel') || row.channel === query.get('channel')) &&
       (!query.get('type') || eventById(row.eventId).type === query.get('type'))).slice().reverse();
-    const current = Math.max(1, Math.floor(Number(query.get('current')) || 1));
-    const pageSize = Math.min(100, Math.max(1, Math.floor(Number(query.get('pageSize')) || 20)));
+    const {current,pageSize} = deliveryPagination(query);
     return { list: filtered.slice((current - 1) * pageSize, current * pageSize).map(viewDelivery), total: filtered.length, current, pageSize };
   }
   const retry = path.match(/^\/api\/v1\/notifications\/deliveries\/([^/]+)\/retry$/);

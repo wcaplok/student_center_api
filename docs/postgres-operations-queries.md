@@ -21,3 +21,5 @@ Full isolated PostgreSQL 151/151; SQLite 58 pass / 40 PostgreSQL-only skip. New 
 Live health/login, notification inbox/options/preferences/settings/deliveries, enrollment-request, study/learning/finance reads and logout passed; local API/PostgreSQL remain running at v12. No live read marks, approval, retry, financial transaction or external message was created. Next: scoped attendance/leave/makeup reads, then remaining pagination/transaction/production acceptance work.
 
 Follow-up: scoped attendance/leave/makeup history reads are implemented; see [workflow reads](postgres-workflow-queries.md).
+
+Follow-up (2026-11-15): delivery filters/count/pagination now execute in SQL with page-only hydration; see [delivery pagination](postgres-delivery-pagination.md).
