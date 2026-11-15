@@ -19,7 +19,8 @@
     "test:load:postgres": "node scripts/load-postgres.mjs",
     "db:local:start": "node scripts/local-postgres.mjs start",
     "db:local:stop": "node scripts/local-postgres.mjs stop",
-    "db:local:status": "node scripts/local-postgres.mjs status"
+    "db:local:status": "node scripts/local-postgres.mjs status",
+    "test:load:reads": "node scripts/load-scoped-reads.mjs"
   },
   "dependencies": {
     "pg": "8.23.1"
