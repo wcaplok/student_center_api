@@ -209,3 +209,5 @@ Makeup-option and attendance-report SQL reads: [guide](docs/postgres-workflow-pl
 Delivery-history SQL filtering/count/pagination: [guide](docs/postgres-delivery-pagination.md).
 
 Scoped read-load rehearsal: npm run test:load:reads. Configuration, measured bottlenecks and limits: [guide](docs/postgres-read-load.md).
+
+Minimal account/student read context and measured follow-up: [guide](docs/postgres-identity-student-hydration.md).

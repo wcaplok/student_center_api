@@ -60,3 +60,5 @@ Three disposable cluster runs completed: a 200-student/500-delivery smoke profil
 `npm test`: 60 passed / 44 PostgreSQL-only skipped. The previous stage's full PostgreSQL result remains 157/157; that suite was not rerun here because runtime/storage code was unchanged. New verification consists of the isolated end-to-end read-load runs, payload assertions, root-lock observation and state/restart invariants.
 
 The global lock and full-hydration bottlenecks remain unresolved. This is a local rehearsal, not production acceptance. A forced process kill may bypass cleanup; stop the exact retained disposable cluster before removing its directory. Never target the configured application's PostgreSQL directory for QA cleanup.
+
+Follow-up (2026-11-15): identity/student center hydration is now removed and the current harness asserts zero own-profile delivery hydration. The historical baseline above remains unchanged. See [post-change measurements](postgres-identity-student-hydration.md).

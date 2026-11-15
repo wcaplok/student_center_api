@@ -1,0 +1,281 @@
+{
+  "date": "2026-11-15",
+  "timezone": "Asia/Bangkok",
+  "sample": "after minimal identity/student context; synthetic data, not production acceptance",
+  "result": {
+    "workload": "two API instances in one Node process, synthetic read-only mix; includes full-state options baseline",
+    "runtime": "v24.19.0",
+    "cpuCount": 16,
+    "students": 1000,
+    "classes": 10,
+    "deliveries": 5000,
+    "requestsPerRun": 280,
+    "runs": [
+      {
+        "concurrency": 1,
+        "requests": 280,
+        "failures": 0,
+        "elapsedSeconds": 6.509,
+        "requestsPerSecond": 43.02,
+        "latency": {
+          "count": 280,
+          "p50Ms": 15.58,
+          "p95Ms": 131.76,
+          "p99Ms": 146.87
+        },
+        "beforeHandler": {
+          "count": 280,
+          "p50Ms": 5.16,
+          "p95Ms": 113.17,
+          "p99Ms": 126.95
+        },
+        "sql": {
+          "other": {
+            "count": 2200,
+            "p50Ms": 0.45,
+            "p95Ms": 3.74,
+            "p99Ms": 14.21
+          },
+          "rootLock": {
+            "count": 280,
+            "p50Ms": 0.5,
+            "p95Ms": 0.77,
+            "p99Ms": 0.87
+          },
+          "deliveryPage": {
+            "count": 60,
+            "p50Ms": 6.83,
+            "p95Ms": 10.66,
+            "p99Ms": 11.92
+          }
+        },
+        "perEndpoint": {
+          "student-own": {
+            "count": 20,
+            "p50Ms": 8.62,
+            "p95Ms": 16.5,
+            "p99Ms": 19.72
+          },
+          "classes": {
+            "count": 20,
+            "p50Ms": 8.23,
+            "p95Ms": 16.14,
+            "p99Ms": 16.19
+          },
+          "finance": {
+            "count": 20,
+            "p50Ms": 24.37,
+            "p95Ms": 35.46,
+            "p99Ms": 38.5
+          },
+          "homework": {
+            "count": 20,
+            "p50Ms": 11.91,
+            "p95Ms": 21.42,
+            "p99Ms": 24.33
+          },
+          "attendance": {
+            "count": 20,
+            "p50Ms": 15.34,
+            "p95Ms": 17.02,
+            "p99Ms": 17.47
+          },
+          "attendance-report": {
+            "count": 20,
+            "p50Ms": 11.97,
+            "p95Ms": 21.04,
+            "p99Ms": 21.37
+          },
+          "learning-report": {
+            "count": 20,
+            "p50Ms": 15.7,
+            "p95Ms": 19.1,
+            "p99Ms": 24.17
+          },
+          "makeup-options": {
+            "count": 20,
+            "p50Ms": 13.16,
+            "p95Ms": 17.76,
+            "p99Ms": 18.32
+          },
+          "delivery-first": {
+            "count": 20,
+            "p50Ms": 17.66,
+            "p95Ms": 23.43,
+            "p99Ms": 29.01
+          },
+          "delivery-deep": {
+            "count": 20,
+            "p50Ms": 15.66,
+            "p95Ms": 22.33,
+            "p99Ms": 23.92
+          },
+          "delivery-filter": {
+            "count": 20,
+            "p50Ms": 19.8,
+            "p95Ms": 24.92,
+            "p99Ms": 30.88
+          },
+          "enrollment-requests": {
+            "count": 20,
+            "p50Ms": 8.83,
+            "p95Ms": 20.91,
+            "p99Ms": 21.19
+          },
+          "full-options-baseline": {
+            "count": 20,
+            "p50Ms": 138.47,
+            "p95Ms": 147.77,
+            "p99Ms": 148.36
+          },
+          "denied-bank": {
+            "count": 20,
+            "p50Ms": 6.09,
+            "p95Ms": 14.57,
+            "p99Ms": 15.94
+          }
+        },
+        "maxDeliveryHydrated": 20,
+        "maxFullBaselineDeliveries": 5000,
+        "maxStudentReadDeliveries": 0,
+        "peakProcessHeapMiB": 187.4
+      },
+      {
+        "concurrency": 10,
+        "requests": 280,
+        "failures": 0,
+        "elapsedSeconds": 5.26,
+        "requestsPerSecond": 53.23,
+        "latency": {
+          "count": 280,
+          "p50Ms": 188.85,
+          "p95Ms": 318.49,
+          "p99Ms": 449.98
+        },
+        "beforeHandler": {
+          "count": 282,
+          "p50Ms": 183.78,
+          "p95Ms": 315.26,
+          "p99Ms": 434.66
+        },
+        "sql": {
+          "other": {
+            "count": 2226,
+            "p50Ms": 0.57,
+            "p95Ms": 5.19,
+            "p99Ms": 18.62
+          },
+          "rootLock": {
+            "count": 282,
+            "p50Ms": 175.1,
+            "p95Ms": 287.93,
+            "p99Ms": 357.39
+          },
+          "deliveryPage": {
+            "count": 60,
+            "p50Ms": 7.3,
+            "p95Ms": 14.74,
+            "p99Ms": 24.6
+          }
+        },
+        "perEndpoint": {
+          "classes": {
+            "count": 20,
+            "p50Ms": 188.27,
+            "p95Ms": 314.74,
+            "p99Ms": 367.41
+          },
+          "student-own": {
+            "count": 20,
+            "p50Ms": 189.93,
+            "p95Ms": 318.49,
+            "p99Ms": 369.93
+          },
+          "delivery-filter": {
+            "count": 20,
+            "p50Ms": 84.19,
+            "p95Ms": 184.83,
+            "p99Ms": 271.69
+          },
+          "enrollment-requests": {
+            "count": 20,
+            "p50Ms": 86.74,
+            "p95Ms": 156.27,
+            "p99Ms": 273.56
+          },
+          "full-options-baseline": {
+            "count": 20,
+            "p50Ms": 203.01,
+            "p95Ms": 309.26,
+            "p99Ms": 381.18
+          },
+          "denied-bank": {
+            "count": 20,
+            "p50Ms": 194.59,
+            "p95Ms": 295.09,
+            "p99Ms": 372.39
+          },
+          "finance": {
+            "count": 20,
+            "p50Ms": 205.21,
+            "p95Ms": 330.27,
+            "p99Ms": 381.02
+          },
+          "attendance": {
+            "count": 20,
+            "p50Ms": 197.67,
+            "p95Ms": 317.75,
+            "p99Ms": 370.61
+          },
+          "attendance-report": {
+            "count": 20,
+            "p50Ms": 192.6,
+            "p95Ms": 317.21,
+            "p99Ms": 365.25
+          },
+          "learning-report": {
+            "count": 20,
+            "p50Ms": 179.97,
+            "p95Ms": 297.5,
+            "p99Ms": 363.52
+          },
+          "delivery-first": {
+            "count": 20,
+            "p50Ms": 69,
+            "p95Ms": 228.32,
+            "p99Ms": 406.01
+          },
+          "delivery-deep": {
+            "count": 20,
+            "p50Ms": 73.38,
+            "p95Ms": 191.48,
+            "p99Ms": 449.98
+          },
+          "homework": {
+            "count": 20,
+            "p50Ms": 201.4,
+            "p95Ms": 381.57,
+            "p99Ms": 491.96
+          },
+          "makeup-options": {
+            "count": 20,
+            "p50Ms": 188.13,
+            "p95Ms": 290.42,
+            "p99Ms": 535.18
+          }
+        },
+        "maxDeliveryHydrated": 20,
+        "maxFullBaselineDeliveries": 5000,
+        "maxStudentReadDeliveries": 0,
+        "peakProcessHeapMiB": 115.5
+      }
+    ],
+    "lockProbe": {
+      "rootRowWaitObserved": true,
+      "elapsedMs": 15.07
+    },
+    "persistentStateUnchanged": true,
+    "restartVerification": "passed",
+    "productionAcceptance": false
+  }
+}

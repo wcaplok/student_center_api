@@ -1,3 +1,4 @@
+import {readStudentAccessContext} from './postgres-student-access.mjs';
 import {readScopedWorkflow} from './postgres-workflow-queries.mjs';
 import {readScopedOperations} from './postgres-operations-queries.mjs';
 import {createOperationsTables,readOperations,writeOperations,packOperations,operationsResources,operationsTables} from './postgres-operations.mjs';
@@ -210,26 +211,29 @@ export async function openPostgresDatabase({
     save() { if (context().studentReadsOnly || context().identityReadsOnly || context().centerRead || context().financeRead || context().learningRead || context().operationsRead || context().workflowRead) throw new Error('Read query transaction cannot write'); context().dirty = true; },
     async run(work, { studentReadsOnly = false, identityReadsOnly = false, sessionKey = null, centerRead = null, financeRead = null, learningRead = null, operationsRead = null, workflowRead = null } = {}) {
       if (storage.getStore()) throw new Error('Nested database transactions are not supported');
+      const scopedRead = !!(studentReadsOnly || identityReadsOnly || centerRead || financeRead || learningRead || operationsRead || workflowRead);
+      const identityStudentRead = (studentReadsOnly || identityReadsOnly) && !centerRead && !financeRead && !learningRead && !operationsRead && !workflowRead;
       const connection = await pool.connect();
       try {
         await connection.query('BEGIN');
-        const result = await connection.query(`SELECT CASE WHEN $1::boolean THEN jsonb_build_object('users','[]'::jsonb,'sessions','[]'::jsonb,'students','[]'::jsonb) ELSE payload END AS payload,storage_version FROM ${table} WHERE id=1 FOR UPDATE`,[!!(centerRead || financeRead || learningRead || operationsRead || workflowRead)]);
+        const result = await connection.query(`SELECT CASE WHEN $1::boolean THEN jsonb_build_object('users','[]'::jsonb,'sessions','[]'::jsonb,'students','[]'::jsonb) ELSE payload END AS payload,storage_version FROM ${table} WHERE id=1 FOR UPDATE`,[scopedRead]);
         if (!result.rowCount) throw new Error('Application data is missing');
         if (result.rows[0].storage_version !== 12) throw new Error('Unsupported PostgreSQL storage version');
-        const studentRows = studentReadsOnly || identityReadsOnly || centerRead || financeRead || learningRead || operationsRead || workflowRead ? [] : await readStudents(connection, schema, true);
+        const studentRows = scopedRead ? [] : await readStudents(connection, schema, true);
         const students = studentRows.map(row => row.profile);
-        const identity = (identityReadsOnly || financeRead || learningRead || operationsRead || workflowRead) ? await readIdentityForSession(connection, schema, sessionKey) : await readIdentity(connection, schema);
+        const identity = scopedRead ? await readIdentityForSession(connection, schema, sessionKey) : await readIdentity(connection, schema);
         const beforeIdentity = structuredClone(identity);
-        const centerData = (centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readCenter(connection, schema, result.rows[0].payload.center);
-        const workflowData = (centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readWorkflows(connection,schema,centerData.center);
-        const financeData=(centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readFinance(connection,schema,workflowData.center);
-        const billingData=(centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readBilling(connection,schema,financeData.center);
-        const homeworkData=(centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readHomework(connection,schema,billingData.center);
-        const quizData=(centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readQuiz(connection,schema,homeworkData.center);
-        const operationsData=(centerRead || financeRead || learningRead || operationsRead || workflowRead)?{center:undefined,rows:{}}:await readOperations(connection,schema,quizData.center);
+        const centerData = scopedRead?{center:undefined,rows:{}}:await readCenter(connection, schema, result.rows[0].payload.center);
+        const workflowData = scopedRead?{center:undefined,rows:{}}:await readWorkflows(connection,schema,centerData.center);
+        const financeData=scopedRead?{center:undefined,rows:{}}:await readFinance(connection,schema,workflowData.center);
+        const billingData=scopedRead?{center:undefined,rows:{}}:await readBilling(connection,schema,financeData.center);
+        const homeworkData=scopedRead?{center:undefined,rows:{}}:await readHomework(connection,schema,billingData.center);
+        const quizData=scopedRead?{center:undefined,rows:{}}:await readQuiz(connection,schema,homeworkData.center);
+        const operationsData=scopedRead?{center:undefined,rows:{}}:await readOperations(connection,schema,quizData.center);
         const current = { state: validateSnapshot({ ...result.rows[0].payload, students, ...identity }), dirty: false, connection, studentReadsOnly, identityReadsOnly, centerRead, financeRead, learningRead, operationsRead, workflowRead };
         if (Object.hasOwn(current.state, 'center')) current.state.center = operationsData.center;
         const beforeCenter = structuredClone(operationsData.center);
+        if (identityStudentRead) current.state.center = studentReadsOnly ? await readStudentAccessContext(connection,schema,identity.users[0]?.status === 'active' && identity.sessions[0]?.expiresAt > Date.now() ? identity.users[0] : undefined) : {classes:[],enrollments:[]};
         if (financeRead) Object.assign(current.state, await readScopedFinance(connection, schema, identity.users[0], financeRead));
         if (learningRead) Object.assign(current.state, await readScopedLearning(connection, schema, identity.users[0]?.status === 'active' && identity.sessions[0]?.expiresAt > Date.now() ? identity.users[0] : undefined, learningRead));
         if (operationsRead) {
