@@ -211,3 +211,5 @@ Delivery-history SQL filtering/count/pagination: [guide](docs/postgres-delivery-
 Scoped read-load rehearsal: npm run test:load:reads. Configuration, measured bottlenecks and limits: [guide](docs/postgres-read-load.md).
 
 Minimal account/student read context and measured follow-up: [guide](docs/postgres-identity-student-hydration.md).
+
+Minimal report-options context and measured follow-up: [guide](docs/postgres-report-options.md).

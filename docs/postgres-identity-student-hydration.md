@@ -26,3 +26,5 @@ Same default fixture/mix as the prior audit: 1,000 synthetic students, 10 classe
 All 560 post-change timed requests passed expected status/payload checks. State fingerprints matched before/after load and after reopen, and the disposable cluster was stopped/removed. Page hydration remained capped at 20; report-options still hydrated 5,000 deliveries. An actual root-row lock waiter was still observed. Overall sequential tail latency did not improve in this sample; the mixed workload retains the slow full-options route and shared lock. Percentiles are short local samples from separate runs, not a statistically controlled speedup or production SLA. No locking policy changed.
 
 Next: minimal report-options context, followed by renewed mixed-load/snapshot-consistency work before considering lock changes.
+
+Follow-up: minimal report-options reads are implemented; see [report-options context](postgres-report-options.md).

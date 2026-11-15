@@ -1,9 +1,11 @@
+import {readReportOptions} from './postgres-report-options.mjs';
 import {readPrivateStudy} from './postgres-private-study-queries.mjs';
 import {linkedStudents} from '../../modules/access/policy.mjs';
 import {queryCenter} from './postgres-center-queries.mjs';
 
 // Keep lifecycle, publication and response shaping in the existing business handlers.
 export async function readScopedLearning(client, schema, user, selection) {
+  if (selection.kind==='report-options') return readReportOptions(client,schema,user);
   if (['file','bank'].includes(selection.kind)) return readPrivateStudy(client, schema, user, selection);
   const center = {classes: [], enrollments: [], branches: [], assignments: [], submissions: [], submissionFiles: [], quizzes: [], quizAttempts: []};
   if (!user) return {students: [], center};

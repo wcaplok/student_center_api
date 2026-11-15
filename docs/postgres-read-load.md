@@ -62,3 +62,5 @@ Three disposable cluster runs completed: a 200-student/500-delivery smoke profil
 The global lock and full-hydration bottlenecks remain unresolved. This is a local rehearsal, not production acceptance. A forced process kill may bypass cleanup; stop the exact retained disposable cluster before removing its directory. Never target the configured application's PostgreSQL directory for QA cleanup.
 
 Follow-up (2026-11-15): identity/student center hydration is now removed and the current harness asserts zero own-profile delivery hydration. The historical baseline above remains unchanged. See [post-change measurements](postgres-identity-student-hydration.md).
+
+Follow-up: report-options is now optimized; its historical benchmark label remains for comparison, and the harness asserts zero report-options delivery hydration. See [report-options context](postgres-report-options.md).

@@ -243,3 +243,10 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Same 1000-student/5000-delivery load: 560 timed requests, 0 failures, state/reopen/cleanup verified. Own-profile delivery hydration 5000 -> 0; sequential own-profile p95 127.19 -> 16.50 ms. New mixed p95 131.76/318.49 ms at 1/10 workers; local sample, not production acceptance.
 - [x] Storage v12, UI/config and all mutation/global-lock behavior unchanged. Post-change artifact: API docs/benchmarks/scoped-reads-2026-11-15-student-context.json.
 - [ ] Next: minimal report-options reads (still hydrate 5000 deliveries), then mixed-load/snapshot-consistency review before lock redesign. Guide: API docs/postgres-identity-student-hydration.md.
+
+## PG-REPORT-OPTIONS-01 - 2026-11-15
+- [x] Report-options GET now uses minimal SQL-scoped class/enrollment/branch/student-name context. Existing report handler preserves historical/archived/empty classes, confirmed linked students without enrollment, order and canFinance; read-only guards retained.
+- [x] PostgreSQL 159/159 plus final targeted projection parity; SQLite 60 pass / 46 PG-only skip. New six-role checks cover forged scope hints, reassignment/revocation/expiry and absence of unrelated domains. Live report-options/auth/student/related reads passed.
+- [x] Same 1000-student/5000-delivery QA: 560 timed requests, 0 failures, state/reopen/cleanup verified. Options delivery hydration 5000 -> 0; sequential options p95 147.77 -> 35.66 ms; mixed p95 28.95/144.43 ms at 1/10 workers. Local samples only, not production acceptance.
+- [x] Storage v12, UI/config, mutations and root-row lock unchanged. Artifact: API docs/benchmarks/scoped-reads-2026-11-15-report-options.json.
+- [ ] Next: mixed read/write and snapshot-consistency rehearsal before read-lock redesign. Other admin options/background full reads and production acceptance remain pending. Guide: API docs/postgres-report-options.md.
