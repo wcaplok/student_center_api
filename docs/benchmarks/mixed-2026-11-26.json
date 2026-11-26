@@ -1,0 +1,19 @@
+{
+  "date": "2026-11-26",
+  "scope": "existing isolated student mixed-write rehearsal; not cross-domain snapshot or production acceptance",
+  "result": {
+    "workload": "two APIs, 20% creates / 40% admin reads / 20% own-scope reads / 20% denied writes",
+    "students": 2000,
+    "requests": 500,
+    "concurrency": 20,
+    "failures": 0,
+    "acknowledgedCreates": 100,
+    "duplicateRace": "1 success / 9 conflicts",
+    "restartVerification": "passed",
+    "elapsedSeconds": 6.28,
+    "requestsPerSecond": 79.62,
+    "p50Ms": 228.39,
+    "p95Ms": 349.86,
+    "p99Ms": 633.86
+  }
+}

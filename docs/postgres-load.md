@@ -37,3 +37,8 @@ The initial harness run expected student access to the admin list and failed 100
 Default business regression suite: 58 passed, 5 PostgreSQL-only skipped (63 total). This stage changes QA tooling/docs only; it does not change runtime persistence or UI. Timing is one local sample and includes expected 403 responses, not a production capacity guarantee or a sustained-load measurement. Prior SQLite read-only numbers use a different workload and dataset and should not be compared as a database benchmark.
 
 SQL student-query follow-up and new load sample: [storage v3 query guide](postgres-student-queries.md).
+
+## PG-MIXED-RECHECK-01 - 2026-11-26
+- [x] Reran existing isolated PostgreSQL mixed-load harness on current code: 2000 synthetic students, 500 requests, 20 workers across two API instances; 0 failures, 100 acknowledged creates preserved after reopen.
+- [x] Duplicate student-key race: 1 success / 9 conflicts. Measured 79.62 req/sec, p95 349.86 ms, p99 633.86 ms. New disposable loopback cluster only; configured database untouched. Artifact: API docs/benchmarks/mixed-2026-11-26.json.
+- [ ] This verifies student read/write behavior only. Cross-domain snapshot consistency during concurrent finance/attendance/identity changes still requires a dedicated rehearsal before changing locks. Runtime/storage v12 unchanged; no production acceptance claim.

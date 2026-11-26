@@ -250,3 +250,8 @@ Cập nhật: 2026-11-10. Repo: student_center_api. [x] = đã có mã và kiể
 - [x] Same 1000-student/5000-delivery QA: 560 timed requests, 0 failures, state/reopen/cleanup verified. Options delivery hydration 5000 -> 0; sequential options p95 147.77 -> 35.66 ms; mixed p95 28.95/144.43 ms at 1/10 workers. Local samples only, not production acceptance.
 - [x] Storage v12, UI/config, mutations and root-row lock unchanged. Artifact: API docs/benchmarks/scoped-reads-2026-11-15-report-options.json.
 - [ ] Next: mixed read/write and snapshot-consistency rehearsal before read-lock redesign. Other admin options/background full reads and production acceptance remain pending. Guide: API docs/postgres-report-options.md.
+
+## PG-MIXED-RECHECK-01 - 2026-11-26
+- [x] Reran existing isolated PostgreSQL mixed-load harness on current code: 2000 synthetic students, 500 requests, 20 workers across two API instances; 0 failures, 100 acknowledged creates preserved after reopen.
+- [x] Duplicate student-key race: 1 success / 9 conflicts. Measured 79.62 req/sec, p95 349.86 ms, p99 633.86 ms. New disposable loopback cluster only; configured database untouched. Artifact: API docs/benchmarks/mixed-2026-11-26.json.
+- [ ] This verifies student read/write behavior only. Cross-domain snapshot consistency during concurrent finance/attendance/identity changes still requires a dedicated rehearsal before changing locks. Runtime/storage v12 unchanged; no production acceptance claim.
