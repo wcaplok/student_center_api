@@ -1029,3 +1029,60 @@ test('report options use minimal scoped metadata and preserve six-role historica
  const revoke=state=>{state.users.find(row=>row.role==='manager').branchIds=[];state.users.find(row=>row.role==='assistant').classIds=[];state.users.find(row=>row.role==='parent').studentIds=[];state.users.find(row=>row.role==='student').studentId='student-2';state.center.classes[0].teacherId='manager';};await db.run(()=>{revoke(db.state);db.save();});revoke(sqlite.state);sqlite.save();for(const role of roles)assert.deepEqual(await get(0,role),await get(1,role));const adminId=seed.users.find(row=>row.role==='admin').id;const expire=state=>state.sessions.filter(row=>row.userId===adminId).forEach(row=>row.expiresAt=0);await db.run(()=>{expire(db.state);db.save();});expire(sqlite.state);sqlite.save();assert.equal((await get(0,'admin')).status,401);assert.deepEqual(await get(0,'admin'),await get(1,'admin'));assert.equal(optimized,21);await assert.rejects(db.run(()=>db.save(),{learningRead:{kind:'report-options'}}),/cannot write/);
  }finally{for(const server of servers){server.closeAllConnections();server.close();await server.databaseClosed;}rmSync(directory,{recursive:true,force:true});}
 });
+
+test('concurrent account, tuition and attendance transactions publish consistent snapshots', enabled, async t => {
+  const seed = initialState(null, {});
+  seed.center = {
+    branches: [{ id: 'branch' }],
+    classes: [{ id: 'class', branchId: 'branch', teacherId: seed.users[1].id }],
+    sessions: [{ id: 'lesson', classId: 'class' }],
+    charges: [{ id: 'charge', classId: 'class', studentId: 'student-1', amount: 1000, revision: 0 }],
+    attendance: [{ sessionId: 'lesson', version: 0, entries: [] }],
+  };
+  seed.users[0].lastLogin = '0';
+  const { db, options } = await fixture(t, () => structuredClone(seed));
+  const peer = await openPostgresDatabase(options);
+  const backup = new pg.Client({ connectionString: options.connectionString });
+  const { readPostgresSnapshot } = await import('../src/infrastructure/database/postgres-students.mjs');
+  await backup.connect();
+  const versions = state => [Number(state.users.find(row => row.id === seed.users[0].id).lastLogin),
+    state.center.charges[0].revision, state.center.attendance[0].version];
+  const advance = adapter => {
+    const next = versions(adapter.state)[0] + 1;
+    adapter.state.users.find(row => row.id === seed.users[0].id).lastLogin = String(next);
+    adapter.state.center.charges[0].revision = next;
+    adapter.state.center.attendance[0].version = next;
+    adapter.save();
+  };
+  try {
+    await backup.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    const before = await readPostgresSnapshot(backup, options.schema);
+    assert.deepEqual(versions(before), [0, 0, 0]);
+    const outcomes = await Promise.allSettled(Array.from({ length: 24 }, (_, i) => {
+      const adapter = i % 2 ? peer : db;
+      if (i % 3 !== 0) return adapter.run(() => {
+        const current = versions(adapter.state);
+        assert.deepEqual(current, Array(3).fill(current[0]));
+      });
+      return adapter.run(() => {
+        advance(adapter);
+        if (i === 12) adapter.state.center.charges[0].studentId = 'missing';
+      });
+    }));
+    for (const [i, outcome] of outcomes.entries()) {
+      if (i === 12) {
+        assert.equal(outcome.status, 'rejected');
+        assert.equal(outcome.reason.code, '23503');
+      } else assert.equal(outcome.status, 'fulfilled', String(outcome.reason));
+    }
+    assert.deepEqual(await readPostgresSnapshot(backup, options.schema), before);
+    await backup.query('COMMIT');
+    assert.deepEqual(await peer.run(() => versions(peer.state)), [7, 7, 7]);
+    await backup.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    assert.deepEqual(versions(await readPostgresSnapshot(backup, options.schema)), [7, 7, 7]);
+    await backup.query('COMMIT');
+  } finally {
+    await backup.end();
+    await peer.close();
+  }
+});

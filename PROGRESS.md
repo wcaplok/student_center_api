@@ -258,3 +258,8 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] Reran existing isolated PostgreSQL mixed-load harness on current code: 2000 synthetic students, 500 requests, 20 workers across two API instances; 0 failures, 100 acknowledged creates preserved after reopen.
 - [x] Duplicate student-key race: 1 success / 9 conflicts. Measured 79.62 req/sec, p95 349.86 ms, p99 633.86 ms. New disposable loopback cluster only; configured database untouched. Artifact: API docs/benchmarks/mixed-2026-11-26.json.
 - [ ] This verifies student read/write behavior only. Cross-domain snapshot consistency during concurrent finance/attendance/identity changes still requires a dedicated rehearsal before changing locks. Runtime/storage v12 unchanged; no production acceptance claim.
+
+## Cross-domain snapshot verification
+- [x] PostgreSQL QA passed a concurrent batch using two independent adapter pools. Sixteen reads verified matching revisions across accounts, tuition charges and attendance. Seven writes committed and one deferred foreign-key failure rolled back across all three domains.
+- [x] The backup transaction retained its original complete snapshot across the commits. A fresh transaction read all seven committed revisions.
+- Next test a scoped read using a repeatable-read snapshot without taking the root row lock.
