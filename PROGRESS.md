@@ -263,3 +263,9 @@ Added db:backup and db:restore CLI in API, with operational guide docs/backup-re
 - [x] PostgreSQL QA passed a concurrent batch using two independent adapter pools. Sixteen reads verified matching revisions across accounts, tuition charges and attendance. Seven writes committed and one deferred foreign-key failure rolled back across all three domains.
 - [x] The backup transaction retained its original complete snapshot across the commits. A fresh transaction read all seven committed revisions.
 - Next test a scoped read using a repeatable-read snapshot without taking the root row lock.
+
+## Scoped PostgreSQL read isolation
+- [x] Scoped reads use REPEATABLE READ READ ONLY and can complete while a writer holds the app_state row lock.
+- [x] PostgreSQL regression 161/161. The concurrent profile test preserves the original snapshot across commit and a fresh read sees the committed value.
+- [x] Disposable load rehearsal passed 56 requests across 1 and 4 workers with zero failures. The authenticated GET completed while the writer held the lock.
+- Requests overlapping permission changes use their initial snapshot. Requests started after commit see the new permissions.

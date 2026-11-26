@@ -23,7 +23,7 @@ Fourteen request types cover own profile, classes, scoped finance/homework/atten
 
 JSON output contains total and per-endpoint p50/p95/p99, requests/sec, SQL query timing categories, pre-handler time, maximum hydrated delivery rows and sampled peak heap (20 ms sampling). SQL instrumentation records only durations/categories, never query parameters, tokens, messages or identities. Pre-handler time combines pool/lock wait, SQL reads and hydration/cloning; it is not a pure lock metric. Root-lock query timing also includes normal query/transport overhead. SQL/pre-handler counts may include background maintenance calls and therefore exceed the HTTP request count.
 
-A separate probe holds one read transaction and observes another read waiting on `app_state` in `pg_stat_activity`. Full portable-state fingerprints must match before/after timed phases and after closing/reopening storage. Full-state reports/options is included to reveal remaining hydration cost; it has different response work from delivery pages, so their latencies are not an equivalent-endpoint optimization comparison.
+The current probe holds the writer row lock and checks that an authenticated scoped read completes. Earlier artifacts used a probe that observed a reader waiting on the root row. Full portable-state fingerprints must match before/after timed phases and after closing/reopening storage. The workload includes report options and delivery pages, which perform different work.
 
 Both API instances, fixture, HTTP clients and instrumentation run in one Node process. Heap figures include the fixture and clients and are not per-server production memory. Background maintenance timers remain enabled. The phases are short local samples with warm caches, fixed request mix and sequential-then-concurrent ordering; they do not establish sustained throughput, statistical confidence, cold-start behavior, multi-process scale, network performance or a production SLA. Each default endpoint has only 20 samples per phase, so high percentiles are descriptive samples.
 
@@ -64,3 +64,9 @@ The global lock and full-hydration bottlenecks remain unresolved. This is a loca
 Follow-up (2026-11-15): identity/student center hydration is now removed and the current harness asserts zero own-profile delivery hydration. The historical baseline above remains unchanged. See [post-change measurements](postgres-identity-student-hydration.md).
 
 Follow-up: report-options is now optimized; its historical benchmark label remains for comparison, and the harness asserts zero report-options delivery hydration. See [report-options context](postgres-report-options.md).
+
+## Scoped read transaction isolation
+
+PostgreSQL scoped reads open a read-only repeatable-read transaction. Each response uses a single committed snapshot, including when a writer commits between its queries. A request that overlaps a permission change can see the permissions at its snapshot boundary. A request started after the change commits observes the new permissions. Writes continue to serialize on the app_state row.
+
+Run the PostgreSQL regression suite and `npm run test:load:reads` on QA. The load probe holds the writer row lock and requires an authenticated GET to complete before releasing it. The regression test also commits a concurrent profile update between reads and checks that a subsequent transaction sees the update.

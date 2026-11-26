@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,existsSync} from 'node:fs';
 import {tmpdir,cpus} from 'node:os';
@@ -5,7 +6,6 @@ import {join,resolve,sep} from 'node:path';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import pg from 'pg';
 import {createApplication} from '../src/app.mjs';
 import {openPostgresDatabase} from '../src/infrastructure/database/postgres.mjs';
@@ -96,11 +96,20 @@ try{
   runs.push({concurrency:workers,requests,failures,elapsedSeconds:+seconds.toFixed(3),requestsPerSecond:+(requests/seconds).toFixed(2),latency:stats(durations),beforeHandler:stats(active.beforeHandler),sql:Object.fromEntries(Object.entries(active.sql).map(([key,values])=>[key,stats(values)])),perEndpoint:Object.fromEntries(Object.entries(perEndpoint).map(([key,values])=>[key,stats(values)])),maxDeliveryHydrated:active.maxDeliveryHydrated,maxFullBaselineDeliveries:active.maxOptionsDeliveries,maxBackgroundFullDeliveries:active.maxFullDeliveries,maxStudentReadDeliveries:active.maxStudentReadDeliveries,peakProcessHeapMiB:+(peakHeap/1024/1024).toFixed(1)});
  }
  assert.equal(await fingerprint(databases[0]),before,'Read workloads changed persistent state');
- // Deterministic lock probe after load: observe the second reader waiting on the root row.
- const monitor=new pg.Client({connectionString});await monitor.connect();let release;const gate=new Promise(resolve=>{release=resolve;});let entered;const firstEntered=new Promise(resolve=>{entered=resolve;});const flags={identityReadsOnly:true,operationsRead:{kind:'preferences'},sessionKey:createHash('sha256').update(tokens.admin).digest('hex')};
- const first=databases[0].run(async()=>{entered();await gate;},flags);let second;let observed=false;const began=performance.now();
- try{await firstEntered;second=databases[1].run(()=>{},flags);for(let i=0;i<50;i++){const waiting=await monitor.query("SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND wait_event_type='Lock' AND query LIKE '%app_state%' LIMIT 1");if(waiting.rowCount){observed=true;break;}await new Promise(resolve=>setTimeout(resolve,10));}assert.ok(observed,'Expected root-row lock waiter');}finally{release();await first;if(second)await second;await monitor.end();}
- const lockProbe={rootRowWaitObserved:observed,elapsedMs:+(performance.now()-began).toFixed(2)};
+ // Hold the writer lock while a real scoped GET completes through the other API.
+ const monitor=new pg.Client({connectionString});
+ await monitor.connect();
+ const began=performance.now();
+ try {
+   await monitor.query('BEGIN');
+   await monitor.query('SELECT id FROM app_state WHERE id=1 FOR UPDATE');
+   const response=await request(1,'/api/auth/me',tokens.admin);
+   assert.equal(response.status,200);
+   assert.equal(response.body.data.id,admin.id);
+ } finally {
+   await monitor.end();
+ }
+ const lockProbe={readCompletedWhileWriterHeldRootLock:true,elapsedMs:+(performance.now()-began).toFixed(2)};
  for(const server of servers){server.closeAllConnections();server.close();await server.databaseClosed;}
  const reopened=await openPostgresDatabase({connectionString});try{assert.equal(await fingerprint(reopened),before);}finally{await reopened.close();}
  console.log(JSON.stringify({workload:'two API instances in one Node process, synthetic read-only mix; includes historical options reference route',runtime:process.version,cpuCount:cpus().length,students,classes:10,deliveries,requestsPerRun:requests,runs,lockProbe,persistentStateUnchanged:true,restartVerification:'passed',productionAcceptance:false}));

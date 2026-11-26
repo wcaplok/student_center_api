@@ -215,8 +215,8 @@ export async function openPostgresDatabase({
       const identityStudentRead = (studentReadsOnly || identityReadsOnly) && !centerRead && !financeRead && !learningRead && !operationsRead && !workflowRead;
       const connection = await pool.connect();
       try {
-        await connection.query('BEGIN');
-        const result = await connection.query(`SELECT CASE WHEN $1::boolean THEN jsonb_build_object('users','[]'::jsonb,'sessions','[]'::jsonb,'students','[]'::jsonb) ELSE payload END AS payload,storage_version FROM ${table} WHERE id=1 FOR UPDATE`,[scopedRead]);
+        await connection.query(scopedRead ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
+        const result = await connection.query(`SELECT CASE WHEN $1::boolean THEN jsonb_build_object('users','[]'::jsonb,'sessions','[]'::jsonb,'students','[]'::jsonb) ELSE payload END AS payload,storage_version FROM ${table} WHERE id=1${scopedRead ? '' : ' FOR UPDATE'}`,[scopedRead]);
         if (!result.rowCount) throw new Error('Application data is missing');
         if (result.rows[0].storage_version !== 12) throw new Error('Unsupported PostgreSQL storage version');
         const studentRows = scopedRead ? [] : await readStudents(connection, schema, true);

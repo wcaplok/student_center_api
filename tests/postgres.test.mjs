@@ -1086,3 +1086,23 @@ test('concurrent account, tuition and attendance transactions publish consistent
     await peer.close();
   }
 });
+
+test('scoped read sees one snapshot while a writer holds and releases the root lock', enabled, async t => {
+  const { db, options } = await fixture(t, () => initialState(null, {}));
+  const writer = new pg.Client({ connectionString: options.connectionString });
+  await writer.connect();
+  try {
+    await writer.query('BEGIN');
+    await writer.query(`SELECT id FROM "${options.schema}".app_state WHERE id=1 FOR UPDATE`);
+    await writer.query(`UPDATE "${options.schema}".students SET profile=jsonb_set(profile,'{fullName}',to_jsonb('QA committed name'::text)) WHERE id='student-1'`);
+    await db.run(async () => {
+      const first = await db.studentReader.find('student-1');
+      assert.notEqual(first.fullName, 'QA committed name');
+      await writer.query('COMMIT');
+      assert.deepEqual(await db.studentReader.find('student-1'), first);
+    }, { studentReadsOnly: true });
+    assert.equal((await db.run(() => db.studentReader.find('student-1'), { studentReadsOnly: true })).fullName, 'QA committed name');
+  } finally {
+    await writer.end();
+  }
+});
