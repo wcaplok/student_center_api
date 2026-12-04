@@ -701,3 +701,37 @@ test('large upload routes require a valid session before parsing input', async t
   assert.equal((await call(route, { method: 'POST', token: '0'.repeat(64), data: [] })).status, 401);
   assert.equal((await call(route, { method: 'POST', token, data: [] })).status, 400);
 });
+
+test('administrators can configure student record permissions within role boundaries', async t => {
+  const { call, login, restart } = await fixture(t);
+  const admin = await login('admin'), teacher = await login('teacher'), student = await login('student');
+  const set = (actor, role, permissions) => call('/api/roles/' + role, {
+    method: 'PUT', token: actor.token, data: { permissions },
+  });
+  const me = actor => call('/api/auth/me', { token: actor.token });
+  const editStudent = actor => call('/api/students/student-1', {
+    method: 'PUT', token: actor.token, data: newStudent,
+  });
+  assert.equal((await set(teacher, 'teacher', ['read', 'edit'])).status, 403);
+  assert.equal((await set(admin, 'admin', [])).status, 403);
+  assert.equal((await set(admin, 'teacher', ['read', 'delete'])).status, 400);
+  assert.equal((await set(admin, 'teacher', ['edit'])).status, 400);
+  assert.equal((await set(admin, 'parent', ['read', 'edit'])).status, 400);
+  assert.equal((await set(admin, 'teacher', ['read'])).status, 200);
+  assert.deepEqual((await me(teacher)).data.permissions['/students'], ['read']);
+  assert.equal((await editStudent(teacher)).status, 403);
+  assert.equal((await set(admin, 'student', [])).status, 200);
+  assert.equal((await call('/api/students/me', { token: student.token })).status, 403);
+  assert.equal((await set(admin, 'manager', ['read', 'edit'])).status, 200);
+  await call('/api/users', { method: 'POST', token: admin.token, data: {
+    username: 'scopedmanager', email: 'scopedmanager@example.com', password: 'Test-only-password',
+    role: 'manager', status: 'active', branchIds: [],
+  } });
+  const manager = await login('scopedmanager', 'Test-only-password');
+  assert.deepEqual((await me(manager)).data.permissions['/students'], ['read', 'edit']);
+  assert.equal((await editStudent(manager)).status, 403);
+  await restart();
+  assert.equal((await editStudent(teacher)).status, 403);
+  assert.equal((await set(admin, 'teacher', ['read', 'edit'])).status, 200);
+  assert.equal((await editStudent(teacher)).status, 200);
+});

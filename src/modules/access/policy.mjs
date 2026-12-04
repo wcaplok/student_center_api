@@ -58,14 +58,29 @@ export function studentAccess(user, studentId, state) {
     classAccess(user, state.center.classes?.find(group => group.id === row.classId), state));
 }
 
-export function can(user, action, studentId, state) {
-  if (!user || user.status !== 'active') return false;
-  if (user.role === 'student') return action === 'read' && !!user.studentId && studentId === user.studentId;
-  if (['manager', 'assistant', 'parent'].includes(user.role)) return action === 'read' && (!studentId || studentAccess(user, studentId, state));
-  return ROLES[user.role]?.permissions.includes(action) ?? false;
+export function configurableStudentPermissions(role) {
+  if (['manager', 'assistant'].includes(role)) return ['read', 'edit'];
+  return role !== 'admin' && Object.hasOwn(ROLES, role) ? [...ROLES[role].permissions] : [];
 }
 
-export function publicUser(user) {
+export function studentPermissions(role, state) {
+  if (!Object.hasOwn(ROLES, role)) return [];
+  const saved = state?.studentRolePermissions?.[role];
+  return role !== 'admin' && Array.isArray(saved)
+    ? configurableStudentPermissions(role).filter(action => saved.includes(action))
+    : [...ROLES[role].permissions];
+}
+
+export function can(user, action, studentId, state) {
+  if (!user || user.status !== 'active') return false;
+  const permissions = studentPermissions(user.role, state);
+  if (user.role === 'student') {
+    return action === 'read' && permissions.includes('read-own') && !!user.studentId && studentId === user.studentId;
+  }
+  return permissions.includes(action) && (!studentId || studentAccess(user, studentId, state));
+}
+
+export function publicUser(user, state) {
   const isStudent = user.role === 'student';
   const legacyStaff = ['admin', 'teacher'].includes(user.role);
   const financeRoutes = ['admin', 'manager', 'parent', 'student'].includes(user.role) ? ['/finance'] : [];
@@ -76,7 +91,7 @@ export function publicUser(user) {
     canGrade: user.canGrade ?? false,
     status: user.status, avatar: user.avatar || '', lastLogin: user.lastLogin || '', createdAt: user.createdAt,
     permissions: {
-      '/students': [...(ROLES[user.role]?.permissions || [])],
+      '/students': studentPermissions(user.role, state),
       '/center': user.role === 'admin' ? ['read', 'create', 'edit', 'delete'] : ['read'],
       '/system/user': user.role === 'admin' ? ['read', 'create', 'edit', 'delete'] : [],
     },

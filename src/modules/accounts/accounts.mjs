@@ -1,20 +1,52 @@
 import { randomUUID } from 'node:crypto';
 import { fail, readBody, apiResult } from '../../shared/http.mjs';
 import { text, email } from '../../shared/input.mjs';
-import { publicUser, ROLES } from '../access/policy.mjs';
+import { configurableStudentPermissions, publicUser, ROLES, studentPermissions } from '../access/policy.mjs';
 import { hashPassword } from '../auth/password.mjs';
 import { centerRecords } from '../center/center.mjs';
 import { validateAvatar } from './avatar.mjs';
 
-const publicRole = ([code, role]) => ({ id: code, code, ...role, status: 'active', dynamicRoutesList: publicUser({ role: code }).dynamicRoutesList });
+const publicRole = (code, state) => ({
+  id: code, code, ...ROLES[code], status: 'active',
+  permissions: studentPermissions(code, state),
+  configurablePermissions: configurableStudentPermissions(code),
+  dynamicRoutesList: publicUser({ role: code }, state).dynamicRoutesList,
+});
 
 export async function handleAccounts({ db, user, req, path, method, auth }) {
   const { authorize, requireAdmin, revoke } = auth;
-    if (path === '/api/roles/routes' && method === 'GET') return apiResult(publicUser(user).dynamicRoutesList);
-    if (path === '/api/roles' && method === 'GET') { requireAdmin(user); return apiResult(Object.entries(ROLES).map(publicRole)); }
+    if (path === '/api/roles/routes' && method === 'GET') return apiResult(publicUser(user, db.state).dynamicRoutesList);
+    if (path === '/api/roles' && method === 'GET') {
+      requireAdmin(user);
+      return apiResult(Object.keys(ROLES).map(code => publicRole(code, db.state)));
+    }
+    const roleMatch = path.match(/^\/api\/roles\/([a-z]+)$/);
+    if (roleMatch && method === 'PUT') {
+      requireAdmin(user);
+      const code = roleMatch[1];
+      if (!Object.hasOwn(ROLES, code)) fail(404, 'Role not found');
+      if (code === 'admin') fail(403, 'Administrator permissions are protected');
+      const allowed = configurableStudentPermissions(code);
+      const { permissions } = await readBody(req);
+      if (!Array.isArray(permissions) || permissions.length > allowed.length ||
+          new Set(permissions).size !== permissions.length || permissions.some(action => !allowed.includes(action)) ||
+          (permissions.includes('edit') && !permissions.includes('read'))) {
+        fail(400, 'Invalid student record permissions');
+      }
+      const before = studentPermissions(code, db.state);
+      const after = allowed.filter(action => permissions.includes(action));
+      if (JSON.stringify(before) !== JSON.stringify(after)) {
+        db.state.studentRolePermissions ??= {};
+        db.state.studentRolePermissions[code] = after;
+        db.state.studentRolePermissionAudit ??= [];
+        db.state.studentRolePermissionAudit.push({ role: code, changedBy: user.id, at: new Date().toISOString(), before, after });
+        db.save();
+      }
+      return apiResult(publicRole(code, db.state));
+    }
     if (path === '/api/users' || path.startsWith('/api/users/')) {
       requireAdmin(user);
-      if (path === '/api/users' && method === 'GET') return apiResult(db.state.users.map(publicUser));
+      if (path === '/api/users' && method === 'GET') return apiResult(db.state.users.map(account => publicUser(account, db.state)));
       const match = path.match(/^\/api\/users\/([^/]+)$/);
       const target = match ? db.state.users.find(u => u.id === match[1]) : null;
       if (match && !target) fail(404, 'Account not found');
@@ -78,14 +110,14 @@ export async function handleAccounts({ db, user, req, path, method, auth }) {
           Object.assign(target, changes);
           if (accessChanged) revoke(target.id);
           db.save();
-          return apiResult(publicUser(target));
+          return apiResult(publicUser(target, db.state));
         }
         const account = { id: randomUUID(), ...changes, createdAt: new Date().toISOString(), lastLogin: '' };
         db.state.users.push(account);
         db.state.accessAudit ??= [];
         db.state.accessAudit.push({ userId: account.id, changedBy: user.id, at: new Date().toISOString(), before: null,
           after: { role, status: input.status, canGrade, branchIds: changes.branchIds, classIds: changes.classIds, studentIds: changes.studentIds } });
-        db.save(); return apiResult(publicUser(account));
+        db.save(); return apiResult(publicUser(account, db.state));
       }
       fail(405, 'Method not allowed');
     }

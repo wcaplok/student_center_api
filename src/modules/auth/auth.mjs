@@ -62,21 +62,21 @@ export function createAuth(db, { production = false, trustLoopbackProxy = false 
       user.lastLogin = new Date().toISOString(); db.save();
       if (req.headers['x-session-mode'] === 'cookie') {
         res.setHeader('Set-Cookie', cookie(token, input.remember ? Math.floor(expiresIn / 1000) : undefined));
-        return apiResult({ expiresIn, user: publicUser(user) });
+        return apiResult({ expiresIn, user: publicUser(user, db.state) });
       }
-      return apiResult({ token, refreshToken: randomBytes(32).toString('hex'), expiresIn, user: publicUser(user) });
+      return apiResult({ token, refreshToken: randomBytes(32).toString('hex'), expiresIn, user: publicUser(user, db.state) });
     }
 
 
     const user = authorize(req);
-    if (path === '/api/auth/me' && method === 'GET') return apiResult(publicUser(user));
+    if (path === '/api/auth/me' && method === 'GET') return apiResult(publicUser(user, db.state));
     if (path === '/api/auth/avatar' && method === 'PUT') {
       const input = await readBody(req, 190000);
       const current = authorize(req);
       let avatar;
       try { avatar = validateAvatar(input.avatar); } catch (error) { fail(400, error.message); }
       // Identity always comes from the session, never an ID or role in input.
-      current.avatar = avatar; db.save(); return apiResult(publicUser(current));
+      current.avatar = avatar; db.save(); return apiResult(publicUser(current, db.state));
     }
     if (path === '/api/auth/logout' && method === 'POST') {
       const key = sessionKey(req);

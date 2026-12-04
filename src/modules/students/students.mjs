@@ -27,6 +27,7 @@ export async function handleStudents({ db, user, req, path, method, url, auth })
 
     if (path === '/api/students/me' && method === 'GET') {
       if (user.role !== 'student') fail(403, 'This endpoint is for student accounts');
+      if (user.studentId) requireAction(user, 'read', user.studentId);
       const student = db.studentReader ? await db.studentReader.find(user.studentId) : db.state.students.find(item => item.id === user.studentId);
       if (!student) fail(404, 'No student profile is linked to your account. Contact an administrator');
       return apiResult(student);
