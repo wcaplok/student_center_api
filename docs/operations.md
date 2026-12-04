@@ -22,3 +22,38 @@ The script creates a temporary SQLite database, starts a local ephemeral-port AP
 Regression evidence: isolated PostgreSQL 18 run 62/62 passed. After adding a SQLite closed-handle check, default suite 58 passed / 5 PostgreSQL-only skipped (63 total). Probes are tested for failure/recovery, origin denial, log redaction and request ID uniqueness. The PostgreSQL QA service was stopped and its test cluster removed. Next: representative PostgreSQL workloads, production monitoring/alert delivery and deployment HTTPS acceptance.
 
 For an isolated PostgreSQL mixed-read/write baseline, see [PostgreSQL load rehearsal](postgres-load.md).
+
+## Production authentication and proxy limits
+
+Run the API with `NODE_ENV=production` and set `ALLOWED_ORIGINS` to exact HTTPS web origins. Use the same HTTPS site for the web and API (prefer proxying `/api` on the web origin). Production refuses to start if an active seeded username still uses the development password. Before switching a development database to production, rotate the administrator password and disable unused demo accounts through account administration.
+
+For NGINX as the public edge, put these shared zones in the `http` context:
+
+```nginx
+limit_req_zone $binary_remote_addr zone=center_login:10m rate=4r/m;
+limit_conn_zone $binary_remote_addr zone=center_clients:10m;
+```
+
+Use the following locations in the HTTPS web server. The API must stay private so clients cannot bypass the public limits. The login zone is shared by workers of this NGINX instance and covers requests regardless of which API replica serves them. For multiple independent edges, use a shared gateway limiter or enforce an equivalent shared policy at the outermost edge.
+
+```nginx
+location = /api/auth/login {
+    limit_req zone=center_login burst=8 nodelay;
+    limit_req_status 429;
+    client_max_body_size 64k;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_pass http://127.0.0.1:3000;
+}
+
+location /api/ {
+    limit_conn center_clients 8;
+    limit_conn_status 429;
+    client_max_body_size 12m;
+    client_body_timeout 15s;
+    proxy_request_buffering off;
+    proxy_http_version 1.1;
+    proxy_pass http://127.0.0.1:3000;
+}
+```
+
+If another load balancer sits in front of NGINX, resolve the client address only from that trusted hop. Set TRUST_LOOPBACK_PROXY=1 only when the API is reachable exclusively through a trusted loopback proxy that overwrites X-Real-IP as shown. Keep the Node login limiter as a fallback. Validate the actual proxy configuration and TLS before exposing it. Admin web logins use HttpOnly, SameSite=Strict cookies with Secure in production. Native API clients still use bearer tokens. Update the API before the web build and have existing web users sign in again.

@@ -666,3 +666,38 @@ test('acceptance: six roles see scoped reports and notifications while ledger an
  assert.equal((await call('/api/v1/notifications',{token:parentAgain.token})).data.length,0);
  assert.equal((await call('/api/v1/notifications/'+oldInbox[0].id+'/read',{token:parentAgain.token,method:'POST',data:{}})).status,404);
 });
+
+test('browser auth sets an HttpOnly cookie and blocks untrusted writes', async t => {
+  const { call } = await fixture(t);
+  const origin = 'http://127.0.0.1:5173';
+  const loginHeaders = { Origin: origin, 'X-Session-Mode': 'cookie' };
+  const result = await call('/api/auth/login', {
+    method: 'POST', headers: loginHeaders, data: { username: 'admin', password: '123456' },
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.token, undefined);
+  assert.equal(result.data.refreshToken, undefined);
+  assert.equal(result.headers.get('access-control-allow-credentials'), 'true');
+  const cookie = result.headers.get('set-cookie');
+  assert.match(cookie, /; HttpOnly; SameSite=Strict/);
+  assert.doesNotMatch(cookie, /Max-Age/);
+  const Cookie = cookie.split(';')[0];
+  assert.equal((await call('/api/auth/me', { headers: { Cookie } })).status, 200);
+  assert.equal((await call('/api/auth/logout', { method: 'POST', headers: { Cookie } })).status, 403);
+  assert.equal((await call('/api/auth/logout', {
+    method: 'POST', headers: { Cookie, Origin: 'https://untrusted.example' },
+  })).status, 403);
+  const logout = await call('/api/auth/logout', { method: 'POST', headers: { Cookie, Origin: origin } });
+  assert.equal(logout.status, 200);
+  assert.match(logout.headers.get('set-cookie'), /Max-Age=0/);
+  assert.equal((await call('/api/auth/me', { headers: { Cookie } })).status, 401);
+});
+
+test('large upload routes require a valid session before parsing input', async t => {
+  const { call, login } = await fixture(t);
+  const route = '/api/v1/submissions';
+  const { token } = await login('admin');
+  assert.equal((await call(route, { method: 'POST', data: [] })).status, 401);
+  assert.equal((await call(route, { method: 'POST', token: '0'.repeat(64), data: [] })).status, 401);
+  assert.equal((await call(route, { method: 'POST', token, data: [] })).status, 400);
+});

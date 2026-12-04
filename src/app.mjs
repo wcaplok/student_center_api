@@ -1,5 +1,5 @@
 import { handleCenterRead } from './modules/center/read.mjs';
-import { sessionKey } from './modules/auth/session-key.mjs';
+import { sessionKey, webSessionToken } from './modules/auth/session-key.mjs';
 import { randomUUID } from 'node:crypto';
 import { handleReports } from './modules/reports/reports.mjs';
 import { createServer } from 'node:http';
@@ -20,11 +20,12 @@ import { handleQuestionBank } from './modules/study/question-bank.mjs';
 import { handleQuizzes, expireQuizAttempts } from './modules/study/quizzes.mjs';
 import { ApiError, fail, readBody, apiResult } from './shared/http.mjs';
 
-export function createApplication({ requestLogger, database, dataFile, legacyFile, production = false, adminPassword, allowedOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173'] } = {}) {
+export function createApplication({ requestLogger, database, dataFile, legacyFile, production = false, trustLoopbackProxy = false, adminPassword, allowedOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173'] } = {}) {
   const db = database ?? openDatabase(dataFile, { production, adminPassword, legacyFile });
-  const auth = createAuth(db);
+  const auth = createAuth(db, { production, trustLoopbackProxy });
   const { authorize } = auth;
 
+  let activeUploads = 0;
   const server = createServer(async (req, res) => {
     const requestId = randomUUID();
     const started = performance.now();
@@ -36,27 +37,44 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
     });
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    let uploadSlot = false;
     try {
-      // Read large uploads before taking the PostgreSQL transaction lock.
-      if (['POST', 'PUT'].includes(req.method)) {
-        const requestPath = new URL(req.url, 'http://localhost').pathname;
-        const limit = /^\/api\/v1\/(assignments|submissions|submission-files)(?:\/|$)/.test(requestPath) ? 12 * 1024 * 1024
-          : /^\/api\/v1\/(quizzes|attempts)(?:\/|$)/.test(requestPath) ? 512 * 1024
-            : requestPath === '/api/auth/avatar' || /^\/api\/users(?:\/|$)/.test(requestPath) ? 190000 : 64 * 1024;
-        req.parsedBody = await readBody(req, limit);
-      }
       const origin = req.headers.origin;
       if (origin) {
         if (!allowedOrigins.includes(origin)) fail(403, 'Origin is not allowed');
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Session-Mode');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
         res.setHeader('Access-Control-Expose-Headers', 'X-Request-Id');
       }
       const url = new URL(req.url, 'http://localhost');
       const path = url.pathname;
       const method = req.method;
+      const login = path === '/api/auth/login' && method === 'POST';
+      if (!origin && ['POST', 'PUT', 'DELETE'].includes(method) &&
+          (webSessionToken(req) || (login && req.headers['x-session-mode'] === 'cookie'))) {
+        fail(403, 'Origin is not allowed');
+      }
+      if (origin && login && req.headers['x-session-mode'] !== 'cookie') fail(403, 'Browser login requires a cookie session');
+      // Read large uploads before taking the PostgreSQL transaction lock.
+      if (['POST', 'PUT'].includes(req.method)) {
+        const requestPath = path;
+        const largeUpload = /^\/api\/v1\/(assignments|submissions|submission-files)(?:\/|$)/.test(requestPath);
+        const limit = largeUpload ? 12 * 1024 * 1024
+          : /^\/api\/v1\/(quizzes|attempts)(?:\/|$)/.test(requestPath) ? 512 * 1024
+            : requestPath === '/api/auth/avatar' || /^\/api\/users(?:\/|$)/.test(requestPath) ? 190000 : 64 * 1024;
+        if (largeUpload) {
+          const key = sessionKey(req);
+          if (!key) fail(401, 'Your session has expired. Please sign in again');
+          if (activeUploads >= 8) fail(503, 'Too many uploads. Try again shortly');
+          activeUploads++;
+          uploadSlot = true;
+          await db.run(() => authorize(req), { identityReadsOnly: true, sessionKey: key });
+        }
+        req.parsedBody = await readBody(req, limit);
+      }
       const studentReadsOnly = method === 'GET' && /^\/api\/students(?:\/[^/]+)?$/.test(path);
       const centerMatchRead=method==='GET'&&path.match(/^\/api\/v1\/(branches|rooms|subjects|courses|classes|enrollments|sessions)(?:\/([^/]+))?$/);
       const centerRead=centerMatchRead?{resource:centerMatchRead[1],id:centerMatchRead[2]}:null;
@@ -77,7 +95,7 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
       else if (path === '/api/health/live' && method === 'GET') result = apiResult({ status: 'ok' });
       else result = await db.run(async () => {
         if (path === '/api/health' && method === 'GET') { db.check?.(); return apiResult({ status: 'ok' }); }
-        if (path.startsWith('/api/auth/')) return auth.handleAuth({ req, path, method });
+        if (path.startsWith('/api/auth/')) return auth.handleAuth({ req, res, path, method });
 
         const user = authorize(req);
         if(centerRead&&db.centerReader)return apiResult(await handleCenterRead({reader:db.centerReader,user,selection:centerRead,fail}));
@@ -150,6 +168,8 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
       if (status === 500) console.error('API request failed:', error.code ?? error.message);
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ code: status, data: null, message: status === 500 ? 'Internal server error' : readinessFailure ? 'Service unavailable' : error.message }));
+    } finally {
+      if (uploadSlot) activeUploads--;
     }
   });
   server.requestTimeout = 120000;

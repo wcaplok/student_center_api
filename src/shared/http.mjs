@@ -5,6 +5,7 @@ export class ApiError extends Error {
 export const fail = (status, message) => { throw new ApiError(status, message); };
 export async function readBody(req, limit = 64 * 1024) {
   if (Object.hasOwn(req, 'parsedBody')) return req.parsedBody;
+  if (Number(req.headers?.['content-length']) > limit) fail(413, 'Request body is too large');
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
