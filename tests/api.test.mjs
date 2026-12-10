@@ -735,3 +735,27 @@ test('administrators can configure student record permissions within role bounda
   assert.equal((await set(admin, 'teacher', ['read', 'edit'])).status, 200);
   assert.equal((await editStudent(teacher)).status, 200);
 });
+
+test('system calculation settings persist and default only new billing plans', async t => {
+  const { call, login, restart } = await fixture(t);
+  const admin = await login('admin'), teacher = await login('teacher');
+  const route = '/api/v1/system-settings';
+  const post = (resource, data) => call('/api/v1/' + resource, { method: 'POST', token: admin.token, data });
+  assert.deepEqual((await call(route, { token: admin.token })).data, { tuitionMode: 'per_session', salaryMode: 'hourly' });
+  const options = { tuitionMode: 'fixed_period', salaryMode: 'per_session' };
+  assert.equal((await call(route, { method: 'PUT', token: teacher.token, data: options })).status, 403);
+  assert.equal((await call(route, { method: 'PUT', token: admin.token, data: { ...options, salaryMode: 'month' } })).status, 400);
+  const branch = await post('branches', { name: 'Config test branch', address: '1 Test Street' });
+  const subject = await post('subjects', { name: 'Math' });
+  const course = await post('courses', { name: 'Algebra', level: '9', subjectId: subject.data.id });
+  const group = await post('classes', { name: 'Class 9', branchId: branch.data.id, courseId: course.data.id, teacherId: teacher.user.id, capacity: 10 });
+  const input = { classId: group.data.id, name: 'Test billing', rate: 100000 };
+  const old = await post('billing-plans', input);
+  assert.equal(old.data.mode, 'per_session');
+  assert.equal((await call(route, { method: 'PUT', token: admin.token, data: options })).status, 200);
+  await restart();
+  assert.deepEqual((await call(route, { token: admin.token })).data, options);
+  assert.equal((await post('billing-plans', { ...input, name: 'New monthly plan' })).data.mode, 'fixed_period');
+  assert.equal((await call('/api/v1/billing-plans/' + old.data.id, { token: admin.token })).data.mode, 'per_session');
+  assert.equal((await post('billing-plans', { ...input, name: 'Override', mode: 'per_session' })).data.mode, 'per_session');
+});

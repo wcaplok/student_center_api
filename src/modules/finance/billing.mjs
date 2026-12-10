@@ -1,3 +1,4 @@
+import { systemSettings, tuitionModes } from '../settings/settings.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { rows, save } from '../../shared/state.mjs';
 import { textValue } from '../../shared/validation.mjs';
@@ -35,9 +36,10 @@ export function handleBilling({ db, user, path, method, input = {}, fail }) {
     if (!group(input.classId)?.active || !access(input.classId)) fail(403, 'Class is outside your financial scope');
     if (existing && (input.revision !== existing.revision || !existing.active)) fail(409, 'Plan changed or was archived. Refresh');
     if (existing && input.classId !== existing.classId) fail(400, 'The plan class cannot change');
-    if (!['fixed_period', 'per_session'].includes(input.mode)) fail(400, 'Choose fixed period or per scheduled session');
+    const mode = input.mode === undefined ? (existing?.mode ?? systemSettings(state).tuitionMode) : input.mode;
+    if (!tuitionModes.includes(mode)) fail(400, 'Choose fixed period or per scheduled session');
     const record = { id: existing?.id ?? randomUUID(), classId: input.classId, name: textValue(input.name, 'plan name', 150, fail),
-      mode: input.mode, rate: amount(input.rate, fail), active: true, revision: (existing?.revision ?? 0) + 1,
+      mode, rate: amount(input.rate, fail), active: true, revision: (existing?.revision ?? 0) + 1,
       createdBy: existing?.createdBy ?? user.id, createdAt: existing?.createdAt ?? new Date().toISOString(),
       updatedBy: user.id, updatedAt: new Date().toISOString(), history: existing?.history ?? [] };
     if (existing) { const { history, ...before } = existing; record.history = [...history, before]; }

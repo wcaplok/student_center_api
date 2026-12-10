@@ -1,3 +1,4 @@
+import { handleSystemSettings } from './modules/settings/settings.mjs';
 import { handleCenterRead } from './modules/center/read.mjs';
 import { sessionKey, webSessionToken } from './modules/auth/session-key.mjs';
 import { randomUUID } from 'node:crypto';
@@ -98,6 +99,7 @@ export function createApplication({ requestLogger, database, dataFile, legacyFil
         if (path.startsWith('/api/auth/')) return auth.handleAuth({ req, res, path, method });
 
         const user = authorize(req);
+        if (path === '/api/v1/system-settings') return handleSystemSettings({ db, user, req, method });
         if(centerRead&&db.centerReader)return apiResult(await handleCenterRead({reader:db.centerReader,user,selection:centerRead,fail}));
         if (path.startsWith('/api/v1/reports/')) return apiResult(handleReports({ db, user, path, method, query: url.searchParams, fail }));
         if (/^\/api\/v1\/enrollment-requests(?:\/|$)/.test(path)) {
